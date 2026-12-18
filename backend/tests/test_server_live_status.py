@@ -21,7 +21,7 @@ def test_error_preserves_the_question_until_answered(tmp_path):
         question = ask(http)
         post_events(http, event_body(2, "error"), event_body(3, "done"))
         assert statuses(http) == ("needs_input", "needs_input")
-        ok(http.post("/api/runs", json=run_body(tokens_in=5)))  # a mid-run usage update
+        ok(http.post("/api/runs", json=run_body(status="failed", tokens_in=5)))  # a mid-run update
         assert statuses(http) == ("needs_input", "needs_input")
 
     with server(tmp_path) as http:
@@ -117,10 +117,11 @@ def test_a_bridge_that_exits_unanswered_settles_its_question(tmp_path, final, ex
         assert statuses(http) == expected
 
 
-def test_a_final_post_that_still_claims_to_wait_ends_the_run(tmp_path):
+@pytest.mark.parametrize("status", ["needs_input", "running"])
+def test_a_final_post_that_still_claims_to_wait_ends_the_run(tmp_path, status):
     with server(tmp_path) as http:
         ask(http)
-        ok(http.post("/api/runs", json=run_body(status="needs_input", ended_at=NOW)))
+        ok(http.post("/api/runs", json=run_body(status=status, ended_at=NOW)))
         assert statuses(http) == ("done", "done")
         assert [q.status for q in snapshot(http).questions] == ["answered"]
 

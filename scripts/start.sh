@@ -17,8 +17,8 @@ if [[ $build == 1 || ! -f "$ROOT/frontend/out/index.html" ]]; then
   echo "Building the board into frontend/out ..."
   cd "$ROOT/frontend"
   pnpm install --frozen-lockfile
-  # Empty values beat any .env.local, so the build talks to whichever host serves it.
-  NEXT_PUBLIC_API_URL= NEXT_PUBLIC_USE_FIXTURES= pnpm build
+  # An empty value beats any .env.local, so the build talks to whichever host serves it.
+  NEXT_PUBLIC_API_URL= pnpm build
 fi
 
 cd "$ROOT/backend"

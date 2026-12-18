@@ -229,7 +229,12 @@ _EMAIL = re.compile(
 def _email(m: re.Match[str]) -> str:
     """Bot and git-transport addresses (`noreply@...`, `git@github.com`) name no person: kept."""
     local, domain = m.group("local").lower(), m.group("domain").lower()
-    if local == "git" or local.startswith(("noreply", "no-reply")) or domain.endswith("noreply.github.com"):
+    if (
+        local == "git"
+        or local.startswith(("noreply", "no-reply"))
+        or domain == "noreply.github.com"
+        or domain.endswith(".noreply.github.com")
+    ):
         return m.group(0)
     return MARK.format("email")
 

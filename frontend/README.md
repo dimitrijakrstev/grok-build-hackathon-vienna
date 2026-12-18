@@ -11,18 +11,17 @@ scripts/start.sh            # builds frontend/out if missing, then uvicorn on :8
 scripts/start.sh --build    # rebuild the board first
 ```
 
-Open `http://<server-ip>:8000`. The board calls `/api` and `/ws` on the host that served it, so no IP is built in.
+Open `http://<server-ip>:8000`. The board calls `/api` and `/ws` on the origin that served it, so no IP is built in and it survives an IP change or a tunnel. Don't run `pnpm build` on the server laptop during the demo: the server reads `frontend/out` on every request.
 
 For UI work with hot reload:
 
 ```bash
 cd frontend
 pnpm install
-cp .env.example .env.local     # set NEXT_PUBLIC_API_URL=http://localhost:8000
-pnpm dev                       # http://localhost:3000
+pnpm dev                       # http://localhost:3000, talks to port 8000 on the same host
 ```
 
-With `NEXT_PUBLIC_USE_FIXTURES=1` the board runs on `src/lib/fixtures.ts` and the sidebar connection dot says "Dev fixtures".
+Without `NEXT_PUBLIC_API_URL` the board never falls back to sample data: if the server is down, the sidebar says "Disconnected". Set `NEXT_PUBLIC_API_URL=http://<ip>:8000` in `.env.local` to point `pnpm dev` at another laptop. For dev without a server, set `NEXT_PUBLIC_API_URL=fixtures` to run on `src/lib/fixtures.ts`; the sidebar then says "Dev fixtures".
 
 Check: `pnpm tsc --noEmit && pnpm lint && pnpm build`
 

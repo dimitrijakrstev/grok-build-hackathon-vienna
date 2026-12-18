@@ -37,6 +37,10 @@ def test_the_board_api_and_socket_share_one_port(tmp_path: Path) -> None:
         with client.websocket_connect("/ws") as ws:
             assert ws.receive_json()["type"] == "snapshot"
 
+        miss = client.get("/api/nope")
+        assert miss.status_code == 404
+        assert miss.json() == {"detail": "Not Found"}
+
 
 def test_without_a_build_the_server_runs_api_only(tmp_path: Path) -> None:
     with TestClient(create_app(settings_for(tmp_path))) as client:

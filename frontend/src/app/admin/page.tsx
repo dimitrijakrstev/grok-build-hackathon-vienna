@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Avatar, PageHead } from "@/components/ui";
 import { ago, usd } from "@/lib/format";
-import { API_URL, USING_FIXTURES, useFactory, useNow } from "@/lib/useFactory";
+import { USING_FIXTURES, apiUrl, useFactory, useNow } from "@/lib/useFactory";
 
 export default function AdminPage() {
   const { snapshot, connection } = useFactory();
@@ -45,7 +45,7 @@ export default function AdminPage() {
 
         <section className="card divide-y divide-line">
           <h2 className="px-6 py-4 font-semibold">Workspace</h2>
-          <Row label="Server" value={USING_FIXTURES ? "None (dev fixtures)" : API_URL || "Same server as this page"} />
+          <Row label="Server" value={USING_FIXTURES ? "Dev fixtures (NEXT_PUBLIC_API_URL=fixtures)" : apiUrl()} />
           <Row label="Connection" value={{ live: "Connected", connecting: "Connecting…", disconnected: "Disconnected", fixtures: "Dev fixtures" }[connection]} />
           <Row label="Mode" value={snapshot.mode === "replay" ? "Replay" : "Live"} />
           <div className="flex items-center gap-3 px-6 py-4">

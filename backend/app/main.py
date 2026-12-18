@@ -94,6 +94,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Last, so /api and /ws match first. Without a build the server runs API-only.
     site = (settings.repo if settings else REPO_ROOT) / "frontend" / "out"
     if site.is_dir():
+
+        @app.api_route(
+            "/api/{rest:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"], include_in_schema=False
+        )
+        async def no_such_api(rest: str) -> JSONResponse:
+            """Keep API misses JSON instead of the board's 404 page."""
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+
         app.mount("/", StaticFiles(directory=site, html=True), name="board")
     return app
 

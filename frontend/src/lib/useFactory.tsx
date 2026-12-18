@@ -1,9 +1,11 @@
 "use client";
 
 // The one client store. Holds the Snapshot from /ws, applies every WsMessage upsert
-// by id, and exposes the REST actions from SPEC.md section 5. It talks to the
-// server that served the page unless NEXT_PUBLIC_API_URL names another one.
-// NEXT_PUBLIC_USE_FIXTURES=1 runs it on dev fixtures and says so in the UI.
+// by id, and exposes the REST actions from SPEC.md section 5. Live by default:
+// without NEXT_PUBLIC_API_URL it talks to the server that served the board
+// (scripts/start.sh), or to port 8000 on the same host from `next dev` on :3000.
+// Dev fixtures run only when NEXT_PUBLIC_API_URL=fixtures, so a demo build never
+// silently shows sample data.
 
 import {
   createContext,
@@ -31,14 +33,16 @@ import type {
 } from "./contract";
 import { fixtureEvents, fixtureFactory, fixtureSnapshot } from "./fixtures";
 
-// "" means same origin: fetch("/api/...") and ws(s)://<page host>/ws.
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
-export const USING_FIXTURES = process.env.NEXT_PUBLIC_USE_FIXTURES === "1";
+const RAW_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/$/, "");
+export const USING_FIXTURES = RAW_API_URL === "fixtures";
 
-function wsUrl(path: string): string {
-  if (API_URL) return API_URL.replace(/^http/, "ws") + path;
-  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${scheme}//${window.location.host}${path}`;
+/** The server's base URL: the explicit one, else the board's own origin (port 8000 from `next dev`). Browser only. */
+export function apiUrl(): string {
+  if (USING_FIXTURES) return "";
+  if (RAW_API_URL) return RAW_API_URL;
+  if (typeof window === "undefined") return "";
+  const { protocol, hostname, port, origin } = window.location;
+  return port === "3000" ? `${protocol}//${hostname}:8000` : origin;
 }
 const TEAMMATE_STORAGE_KEY = "imploa-factory:teammate";
 
@@ -203,7 +207,7 @@ async function errorDetail(res: Response): Promise<string | null> {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(API_URL + path, {
+  const res = await fetch(apiUrl() + path, {
     method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -267,7 +271,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
     const open = () => {
       setConnection((c) => (c === "disconnected" ? c : "connecting")); // keep the banner while retrying
       const query = me ? `?teammate=${encodeURIComponent(me)}` : "";
-      ws = new WebSocket(wsUrl(`/ws${query}`));
+      ws = new WebSocket(`${apiUrl().replace(/^http/, "ws")}/ws${query}`);
       ws.onopen = () => {
         retry = 0;
         setConnection("live");

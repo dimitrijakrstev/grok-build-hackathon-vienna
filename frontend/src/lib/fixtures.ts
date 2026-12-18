@@ -1,6 +1,6 @@
 // DEV ONLY. Hand-written objects shaped exactly like backend/app/schemas.py so the
-// board can be built before the server is up. Used only when NEXT_PUBLIC_USE_FIXTURES=1,
-// and the UI then shows a "Dev fixtures" badge. Never shown in the demo.
+// board can be built before the server is up. Used only when NEXT_PUBLIC_API_URL is
+// "fixtures", and the UI then shows a "Dev fixtures" badge. Never shown in the demo.
 
 import type {
   Cluster,
