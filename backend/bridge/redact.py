@@ -157,6 +157,9 @@ _KEY_SHAPES: list[tuple[str, re.Pattern[str]]] = [
     ("openai-key", re.compile(r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}")),
     ("github-token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")),
     ("aws-key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("apify-token", re.compile(r"\bapify_api_[A-Za-z0-9]{16,}")),
+    ("daytona-key", re.compile(r"\bdtn_[A-Za-z0-9]{16,}")),
+    ("google-key", re.compile(r"\bAIza[A-Za-z0-9_\-]{30,}")),
     ("slack-token", re.compile(r"\bxox[baprse]-[A-Za-z0-9\-]{10,}")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}")),
 ]
@@ -176,17 +179,32 @@ _CLI_FLAG = re.compile(
     r"|client[-_]secret)(?:=|[ \t]+))(\"[^\"\n]*\"|'[^'\n]*'|[^\s\"'-][^\s\"']*)"
 )
 _ASSIGN = re.compile(
-    r"(?<![^\s;&|?(,{'\"`\-])(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})(?P<eq>[ \t]*=[ \t]*)(?!=)"
+    r"(?<![A-Za-z0-9_.$])(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})(?P<eq>[ \t]*=[ \t]*)(?!=)"
     r"(?P<val>\"[^\"\n]*\"|'[^'\n]*'|[^\s\"'`;&|<>()\[\]{},]*)"
 )
 _JSON_FIELD = re.compile(
     r"(?P<q>[\"'])(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})(?P=q)(?P<sep>\s*:\s*)"
     r"(?:\"(?P<dq>(?:[^\"\\\n]|\\.)*)\"|'(?P<sq>(?:[^'\\\n]|\\.)*)')"
 )
+# The optional prefixes are what `grep -n` and `git diff` put in front of a line.
 _YAML_FIELD = re.compile(
-    r"(?m)^(?P<pre>[ \t]*(?:-[ \t]+)?)(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})(?P<sep>[ \t]*:[ \t]+)"
-    r"(?P<val>[^\s#\"'][^\s#]*)(?P<rest>[ \t]*(?:#[^\n]*)?)$"
+    r"(?m)^(?P<pre>(?:[^\s:]{1,200}:)?(?:\d{1,7}[:\-])?[+\-]?[ \t]*(?:-[ \t]+)?)"
+    r"(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})(?P<sep>[ \t]*:[ \t]+)"
+    r"(?P<val>\"[^\"\n]*\"|'[^'\n]*'|[^\s#\"'][^\s#]*)(?P<rest>[ \t]*(?:#[^\n]*)?)$"
 )
+
+
+# JSON inside a JSON string: \\"api_key\\": \\"...\\"
+_ESCAPED_JSON_FIELD = re.compile(
+    r"(?P<pre>\\\"(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})\\\"\s*:\s*\\\")(?P<val>[^\"\\\n]+)"
+)
+# {"name": "API_KEY", "value": "..."}, as in Docker, Kubernetes and CI configuration
+_NAME_VALUE_PAIR = re.compile(
+    r"(?P<pre>[\"'](?:name|key)[\"']\s*:\s*[\"'](?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})[\"']\s*,\s*"
+    r"[\"']value[\"']\s*:\s*[\"'])(?P<val>[^\"'\n]+)",
+    re.IGNORECASE,
+)
+_CURL_USER = re.compile(r"(\bcurl\b[^\n]{0,500}?\s(?:-u|--user)[ =]?[\"']?[^\s:\"']{1,200}:)([^\s\"']+)")
 
 
 def _sub_secret(m: re.Match[str]) -> str:
@@ -240,9 +258,24 @@ def _json_field(m: re.Match[str]) -> str:
 
 def _yaml_field(m: re.Match[str]) -> str:
     name, val = m.group("name"), m.group("val")
-    if not is_secret_name(name) or _keep_unquoted(name, val, "(" if val[-1:] in ")]" else ""):
+    if not is_secret_name(name):
         return m.group(0)
-    return f"{m.group('pre')}{name}{m.group('sep')}{MARK.format('secret')}{m.group('rest')}"
+    quote = val[0] if val[0] in "\"'" else ""
+    if _keep_quoted(val[1:-1]) if quote else _keep_unquoted(name, val, "(" if val[-1:] in ")]" else ""):
+        return m.group(0)
+    return f"{m.group('pre')}{name}{m.group('sep')}{quote}{MARK.format('secret')}{quote}{m.group('rest')}"
+
+
+def _escaped_json_field(m: re.Match[str]) -> str:
+    if not is_secret_name(m.group("name")) or _keep_quoted(m.group("val")):
+        return m.group(0)
+    return f"{m.group('pre')}{MARK.format('secret')}"
+
+
+def _name_value_pair(m: re.Match[str]) -> str:
+    if not is_secret_name(m.group("name")) or _keep_quoted(m.group("val")):
+        return m.group(0)
+    return f"{m.group('pre')}{MARK.format('secret')}"
 
 
 _RULES: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
@@ -253,6 +286,9 @@ _RULES: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
     (_SECRET_HEADER, lambda m: m.group(1) + m.group(2) + MARK.format("secret")),
     (_URL_CREDS, _url_creds),
     (_CLI_FLAG, _cli_flag),
+    (_CURL_USER, _sub_secret),
+    (_ESCAPED_JSON_FIELD, _escaped_json_field),
+    (_NAME_VALUE_PAIR, _name_value_pair),
     (_JSON_FIELD, _json_field),
     (_ASSIGN, _assign),
     (_YAML_FIELD, _yaml_field),
@@ -269,6 +305,9 @@ def redact_text(text: str) -> str:
     """
     if not text:
         return text
+    if not text.isascii():
+        # Half of a broken emoji can't be sent as UTF-8, and would take its whole batch down.
+        text = text.encode("utf-8", errors="replace").decode("utf-8")
     for pattern, repl in _RULES:
         text = pattern.sub(repl, text)
     return text

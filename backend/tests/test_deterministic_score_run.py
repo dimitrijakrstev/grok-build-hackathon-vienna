@@ -1,5 +1,6 @@
 """`app.scorers.score_run`: deterministic verdicts first, then Grok judges when the module exists."""
 
+import asyncio
 import logging
 import sys
 import types
@@ -146,3 +147,12 @@ async def test_a_judge_that_fails_to_import_is_logged_not_hidden(monkeypatch, ca
         results = await score_run(RUN, EVENTS)
     assert [r.scorer for r in results] == DETERMINISTIC
     assert "app.scorers.judge" in caplog.text
+
+
+async def test_a_hanging_judge_does_not_cost_the_deterministic_verdicts(monkeypatch):
+    async def hang(run, events):
+        await asyncio.sleep(60)
+
+    install_judge(monkeypatch, hang)
+    monkeypatch.setattr("app.scorers.JUDGE_TIMEOUT_S", 0.05)
+    assert [r.scorer for r in await score_run(RUN, EVENTS)] == DETERMINISTIC

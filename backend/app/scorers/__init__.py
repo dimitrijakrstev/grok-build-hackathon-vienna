@@ -7,6 +7,7 @@ missing, fails to import or raises, the error is logged and the deterministic ve
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import logging
 from types import ModuleType
@@ -19,6 +20,7 @@ from app.scorers import deterministic
 __all__ = ["score_run"]
 
 JUDGE_MODULE = "app.scorers.judge"
+JUDGE_TIMEOUT_S = 90  # below the server's own limit, which would drop the deterministic verdicts too
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +32,7 @@ async def score_run(run: Run, events: list[RunEvent]) -> list[ScoreResult]:
     if judge is None:
         return results
     try:
-        verdicts = await judge.score(run, events)
+        verdicts = await asyncio.wait_for(judge.score(run, events), JUDGE_TIMEOUT_S)
     except Exception:
         logger.exception("judge.score failed for run %s; keeping deterministic verdicts", run.id)
         return results

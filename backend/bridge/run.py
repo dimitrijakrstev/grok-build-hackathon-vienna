@@ -87,6 +87,9 @@ _MARKUP = r"[\s>*_`#-]*"
 _QUESTION_RE = re.compile(rf"^{_MARKUP}question[*_`]*\s*:[*_`]*\s*(?P<text>.*)$", re.IGNORECASE)
 _OPTIONS_RE = re.compile(rf"^{_MARKUP}options[*_`]*\s*:[*_`]*\s*(?P<text>.*)$", re.IGNORECASE)
 
+_WAITING_RE = re.compile(r"\b(?:wait(?:ing)?|let me know|your (?:answer|reply|choice|call))\b", re.IGNORECASE)
+_FENCE_RE = re.compile(r"^\s*(?:```|~~~)\w*\s*$")
+
 
 def _clean(text: str) -> str:
     return text.strip().strip("*_`").strip()
@@ -95,20 +98,19 @@ def _clean(text: str) -> str:
 def parse_question(text: str) -> tuple[str, list[str]] | None:
     """`(question, options)` when `text` ends with the question protocol, else None.
 
-    The last non-empty line must be `QUESTION: <text>`, or `OPTIONS: a | b | c` right after one.
-    Case and Markdown emphasis around the keywords don't matter; empty options are dropped.
+    `QUESTION: <text>` must be the last non-empty line, or be followed by `OPTIONS: a | b | c`.
+    After the OPTIONS line, one line saying that the agent waits ("I'll wait for your answer.") is
+    ignored, and so are code fences. Case and Markdown emphasis around the keywords don't matter.
     """
-    lines = [line for line in text.splitlines() if line.strip()]
-    if not lines:
-        return None
+    lines = [line for line in text.splitlines() if line.strip() and not _FENCE_RE.match(line)]
+    if len(lines) >= 3 and _OPTIONS_RE.match(lines[-2]) and _WAITING_RE.search(lines[-1]):
+        lines = lines[:-1]
     options: list[str] = []
-    if match := _OPTIONS_RE.match(lines[-1]):
+    if lines and (match := _OPTIONS_RE.match(lines[-1])):
         options = [_clean(option) for option in match["text"].split("|")]
         options = [option for option in options if option]
         lines = lines[:-1]
-        if not lines:
-            return None
-    match = _QUESTION_RE.match(lines[-1])
+    match = _QUESTION_RE.match(lines[-1]) if lines else None
     if match is None:
         return None
     question = _clean(match["text"])
@@ -896,7 +898,11 @@ class Bridge:
             pass  # the agent already works on the next message, or is being stopped
         elif (question := parse_question(turn.final_text)) is not None:
             text, options = question
-            self._emit(EventKind.QUESTION, text=redact.redact_text(text), args={"options": options})
+            self._emit(
+                EventKind.QUESTION,
+                text=redact.redact_text(text),
+                args={"options": [redact.redact_text(option) for option in options]},
+            )
             self.state = State.WAITING
         else:
             self._emit(EventKind.DONE)
@@ -933,6 +939,10 @@ class Bridge:
 
     def _on_exit(self, exited: Exited) -> None:
         self._drain_guard_log()
+        if self.state is State.WAITING:
+            # Settles the question on the board: an answer could no longer reach anyone.
+            self._emit(EventKind.FOLLOW_UP, text="(bridge) The session ended before this was answered.")
+            self.state = State.IDLE
         if self.stop_reason is not None:
             if self.last_kind not in (EventKind.DONE, EventKind.ERROR):
                 self._emit(EventKind.DONE, text=self.stop_reason)

@@ -422,3 +422,58 @@ def test_redact_args_replaces_values_under_secret_keys() -> None:
 )
 def test_is_secret_name(name: str, secret: bool) -> None:
     assert is_secret_name(name) is secret
+
+
+GOOGLE = "AI" + "za" + "Sy4" * 12
+APIFY = "apify" + "_api_" + "Rt6" * 10
+DAYTONA = "dtn" + "_" + "0af3" * 12
+
+
+@pytest.mark.parametrize("key", [GOOGLE, APIFY, DAYTONA])
+def test_sponsor_key_shapes(key):
+    assert_clean(redact_text(f"using {key} now"), key)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "3:SOME_API_KEY={}",  # grep -n
+        ".env:3:SOME_API_KEY={}",  # grep -rn
+        "+SOME_API_KEY={}",  # git diff
+        "12:api_key: {}",
+        "config/app.yaml:12:  api_key: {}",
+        "+  api_key: {}",
+        '+  api_key: "{}"',
+        "password: '{}'",
+        'api_key: "{}"  # the live one',
+        r'{{"body": "{{\"api_key\": \"{}\"}}"}}',
+        '{{"name": "SOME_API_KEY", "value": "{}"}}',
+        "cur" + "l -s -u admin:{} https://example.com",
+        "cur" + 'l --user "admin:{}" https://example.com',
+    ],
+)
+@pytest.mark.parametrize("secret", [TOKEN, PASSWORD])
+def test_secrets_behind_prefixes_and_in_nested_shapes(line, secret):
+    out = redact_text(line.format(secret))
+    assert_clean(out, secret)
+    assert redact_text(out) == out
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "12:  title: A card title",
+        'backend/app/state.py:40:    status: "done"',
+        '{"name": "MAX_RETRIES", "value": "3"}',
+        "curl -s http://localhost:8000/api/state",
+        "curl -X POST http://localhost:8000/api/runs",
+    ],
+)
+def test_prefixed_lines_without_a_secret_are_kept(line):
+    assert redact_text(line) == line
+
+
+def test_a_broken_emoji_is_made_sendable():
+    out = redact_text("ok \ud83d then \U0001f600 and \u0107")
+    assert out.encode("utf-8")
+    assert out == "ok ? then \U0001f600 and \u0107"

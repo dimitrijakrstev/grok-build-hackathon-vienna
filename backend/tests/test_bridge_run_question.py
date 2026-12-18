@@ -61,3 +61,15 @@ def test_no_question_unless_it_ends_the_turn(text):
 def test_the_protocol_text_documents_the_format_parse_question_reads():
     assert "QUESTION: <" in QUESTION_PROTOCOL
     assert "OPTIONS: " in QUESTION_PROTOCOL
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "```\nQUESTION: Which one?\nOPTIONS: a | b\n```",
+        "```text\nQUESTION: Which one?\nOPTIONS: a | b\n```\n\nI'll wait for your answer.",
+        "QUESTION: Which one?\nOPTIONS: a | b\nLet me know which you prefer.",
+    ],
+)
+def test_code_fences_and_a_waiting_remark_are_ignored(text):
+    assert parse_question(text) == ("Which one?", ["a", "b"])

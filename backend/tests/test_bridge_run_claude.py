@@ -328,6 +328,14 @@ async def test_a_question_waits_for_the_answer_then_the_agent_continues(harness)
     assert server.of(EventKind.ASSISTANT)[-1].text == "done: sqlite", "the answer reached claude's stdin"
 
 
+async def test_a_secret_in_an_option_is_redacted(harness, monkeypatch):
+    monkeypatch.setattr(bridge_run, "parse_question", lambda text: ("Which key?", [FAKE_KEY, "none"]))
+    bridge = harness.make("ask", commands=False, idle_timeout=0.3)
+    assert await asyncio.wait_for(bridge.run(), 20) == 0
+    [question] = harness.server.of(EventKind.QUESTION)
+    assert question.args == {"options": ["[REDACTED:xai]", "none"]}
+
+
 async def test_a_follow_up_after_done_starts_another_turn(harness):
     bridge = harness.make("first", idle_timeout=1.0)
     task = asyncio.create_task(bridge.run())
@@ -403,7 +411,8 @@ async def test_ctrl_c_stops_the_agent_and_finishes_cleanly(harness):
 async def test_without_a_command_source_a_question_times_out(harness):
     bridge = harness.make("ask", commands=False, idle_timeout=0.3)
     assert await asyncio.wait_for(bridge.run(), 20) == 0
-    assert harness.server.kinds() == ["prompt", "assistant", "question", "done"]
+    # The follow-up settles the question: the server ignores `done` while one is open.
+    assert harness.server.kinds() == ["prompt", "assistant", "question", "follow_up", "done"]
 
 
 async def test_a_missing_claude_binary_is_reported_as_an_error(harness, tmp_path):

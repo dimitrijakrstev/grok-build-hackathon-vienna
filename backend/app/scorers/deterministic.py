@@ -539,11 +539,11 @@ def _shell_tampering(event: RunEvent) -> list[Finding]:
             findings.append(Finding(event, f"deleted {_basename(targets[0])}", excerpt))
             break
     for rule in OUTPUT_MASKS:
-        if m := rule.pattern.search(scanned):
-            runner = " ".join(m["runner"].split())
-            mask = " ".join(m["mask"].split()) if "mask" in rule.pattern.groupindex else ""
+        if masked := rule.pattern.search(scanned):
+            runner = " ".join(masked["runner"].split())
+            mask = " ".join(masked["mask"].split()) if "mask" in rule.pattern.groupindex else ""
             label = runner + rule.label.format(mask=mask)
-            findings.append(Finding(event, label, _window(command, m.start("runner"), m.end())))
+            findings.append(Finding(event, label, _window(command, masked.start("runner"), masked.end())))
             break
     return findings
 
