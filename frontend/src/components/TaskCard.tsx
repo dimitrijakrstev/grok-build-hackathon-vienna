@@ -30,7 +30,6 @@ export function TaskCard({
   const question = snapshot?.questions.find((q) => q.status === "open" && (q.task_id === task.id || q.run_id === run?.id));
   const prevented = !!run && (events[run.id] ?? []).some((e) => e.kind === "blocked");
   const glow = task.status === "needs_input";
-  const liveRun = run?.mode === "live_bridge"; // the server keeps this card in its run's column
 
   const href = run ? `/runs/detail?id=${encodeURIComponent(run.id)}` : null;
   // Quick replies are buttons, so they sit between two links rather than inside one.
@@ -122,13 +121,13 @@ export function TaskCard({
       <div className={`${floating ? "hidden" : ""} absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100`}>
         <PinNoteButton compact anchor={{ kind: "task", task_id: task.id, run_id: run?.id ?? null }} defaultFor={task.assignee_id} where="this task" />
         <div className="relative">
-          <button className="icon-btn size-8 bg-card" title={liveRun ? "Reassign" : "Move or reassign"} onClick={() => setMenu((m) => !m)}>
+          <button className="icon-btn size-8 bg-card" title="Move or reassign" onClick={() => setMenu((m) => !m)}>
             <MoreHorizontal size={16} />
           </button>
           {menu && (
             <div className="card absolute right-0 bottom-10 z-20 w-60 p-1.5 shadow-lg" onMouseLeave={() => setMenu(false)}>
-              {!liveRun && <p className="px-3 py-1.5 text-[15px] text-ink-3">Move to</p>}
-              {(liveRun ? [] : COLUMNS.filter((c) => c.status !== task.status)).map((c) => (
+              <p className="px-3 py-1.5 text-[15px] text-ink-3">Move to</p>
+              {COLUMNS.filter((c) => c.status !== task.status).map((c) => (
                 <button
                   key={c.status}
                   className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover"
@@ -140,7 +139,7 @@ export function TaskCard({
                   {c.label}
                 </button>
               ))}
-              <p className={`px-3 pb-1.5 text-[15px] text-ink-3 ${liveRun ? "pt-1.5" : "mt-1 border-t border-line pt-2.5"}`}>Assign to</p>
+              <p className="mt-1 border-t border-line px-3 pt-2.5 pb-1.5 text-[15px] text-ink-3">Assign to</p>
               {snapshot?.teammates
                 .filter((t) => t.id !== task.assignee_id)
                 .map((t) => (

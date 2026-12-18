@@ -50,10 +50,10 @@ log = logging.getLogger(__name__)
 Publish = Callable[[WsMessage], None]
 
 TEAM = [
-    Teammate(id="nikola", name="Nikola", role="Captain, server"),
-    Teammate(id="dime", name="Dime", role="Technical lead, bridge and scorers"),
-    Teammate(id="taskov", name="Taskov", role="UI and sales lead, board"),
-    Teammate(id="jakov", name="Jakov", role="Deep diver, Grok and factory"),
+    Teammate(id="nikola", name="Nikola Meshkovski", role="Captain, server"),
+    Teammate(id="dime", name="Dimitrija Krstev", role="Technical lead, bridge and scorers"),
+    Teammate(id="taskov", name="Nikola Taskov", role="UI and sales lead, board"),
+    Teammate(id="jakov", name="Jakov Velkovski", role="Deep diver, Grok and factory"),
 ]
 
 # The message types that upsert one object, and the type each one carries.
@@ -220,7 +220,9 @@ class Store:
             if not live and task.status is TaskStatus.NEEDS_INPUT:
                 # Only a live run can ask a question, so nothing would ever take the card off.
                 changes.setdefault("status", TaskStatus.UP_NEXT)
-        if linked is not None and live:
+        if linked is not None and live and run_id != task.run_id:
+            # The card follows its agent. A person may still move it by hand: that move holds
+            # until the run's status changes again (_mirror_to_task).
             changes["status"] = TASK_STATUS_FOR_RUN[linked.status]
         task = task.model_copy(update={**changes, "updated_at": now()})
         self._put(self.tasks, "task", task)

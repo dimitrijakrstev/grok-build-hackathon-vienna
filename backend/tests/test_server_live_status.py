@@ -1,4 +1,4 @@
-"""A live run owns the status of its linked card."""
+"""A live run moves its linked card; a person can still move it by hand."""
 
 import pytest
 
@@ -38,18 +38,35 @@ def test_error_preserves_the_question_until_answered(tmp_path):
     ("kind", "expected"),
     [("assistant", "in_progress"), ("question", "needs_input"), ("done", "done"), ("error", "in_progress")],
 )
-def test_link_and_move_follow_the_run_but_allow_reassignment(tmp_path, kind, expected):
+def test_linking_follows_the_run_and_a_person_can_still_move_the_card(tmp_path, kind, expected):
     with server(tmp_path) as http:
         ok(http.post("/api/runs", json=run_body()))
         post_events(http, event_body(1, kind))
         current = snapshot(http).tasks[0]
         moved = ok(http.patch(f"/api/tasks/{current.id}", json={"status": "up_next", "assignee_id": "jakov"}))
-        assert (moved["status"], moved["assignee_id"]) == (expected, "jakov")
+        assert (moved["status"], moved["assignee_id"]) == ("up_next", "jakov")
         task = ok(http.post("/api/tasks", json={"title": "Destination"}))
         path = f"/api/tasks/{task['id']}"
         assert ok(http.patch(path, json={"run_id": "r1"}))["status"] == expected
         assert statuses(http)[1] == expected
         assert ok(http.patch(path, json={"run_id": None, "status": "done"}))["status"] == "done"
+
+
+def test_a_manual_move_holds_until_the_agent_changes_status(tmp_path):
+    with server(tmp_path) as http:
+        original = ok(http.post("/api/runs", json=run_body()))
+        path = f"/api/tasks/{original['task_id']}"
+        assert ok(http.patch(path, json={"status": "up_next"}))["status"] == "up_next"
+        ok(http.post("/api/runs", json={**original, "tokens_in": 5}))  # same status: no move
+        post_events(http, event_body(1, "assistant"))
+        assert ok(http.patch(path, json={"assignee_id": "jakov"}))["status"] == "up_next"
+        assert statuses(http) == ("running", "up_next")
+        post_events(http, event_body(2, "done"))
+        assert statuses(http) == ("done", "done")
+        assert ok(http.patch(path, json={"status": "in_progress"}))["status"] == "in_progress"
+
+    with server(tmp_path) as http:
+        assert statuses(http) == ("done", "in_progress")
 
 
 def test_relink_moves_open_questions_without_a_second_waiting_card(tmp_path):

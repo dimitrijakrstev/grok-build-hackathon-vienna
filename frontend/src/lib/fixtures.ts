@@ -23,10 +23,10 @@ const REPO = "dimitrijakrstev/grok-build-hackathon-vienna";
 const GH = `https://github.com/${REPO}`;
 
 const teammates: Teammate[] = [
-  { id: "nikola", name: "Nikola M.", role: "Captain, server", online: true, last_seen: ago(0) },
-  { id: "dime", name: "Dime", role: "Bridge and scorers", online: true, last_seen: ago(0) },
-  { id: "taskov", name: "Taskov", role: "Board UI and demo", online: true, last_seen: ago(0) },
-  { id: "jakov", name: "Jakov", role: "Grok and factory", online: false, last_seen: ago(12) },
+  { id: "nikola", name: "Nikola Meshkovski", role: "Captain, server", online: true, last_seen: ago(0) },
+  { id: "dime", name: "Dimitrija Krstev", role: "Bridge and scorers", online: true, last_seen: ago(0) },
+  { id: "taskov", name: "Nikola Taskov", role: "Board UI and demo", online: true, last_seen: ago(0) },
+  { id: "jakov", name: "Jakov Velkovski", role: "Grok and factory", online: false, last_seen: ago(12) },
 ];
 
 function task(

@@ -50,9 +50,9 @@ export function Avatar({
     <span
       title={teammate.name}
       className={`avatar-tile inline-grid shrink-0 place-items-center rounded-full font-semibold text-white ${ringCls}`}
-      style={{ width: size, height: size, "--tile": tile(teammate.id), fontSize: Math.max(15, size * 0.4) } as CSSProperties}
+      style={{ width: size, height: size, "--tile": tile(teammate.id), fontSize: size * 0.4 } as CSSProperties}
     >
-      {initials(teammate.name).slice(0, size < 38 ? 1 : 2)}
+      {initials(teammate.name)}
     </span>
   );
 }

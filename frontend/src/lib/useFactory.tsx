@@ -451,9 +451,17 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
       },
 
       async patchTask(id, body) {
-        if (!USING_FIXTURES) return void (await call<Task>("PATCH", `/api/tasks/${id}`, body).then((t) => upsert("task", t), fail));
-        const t = snap()?.tasks.find((x) => x.id === id);
-        if (t) upsert("task", { ...t, ...body, updated_at: nowIso() });
+        // Show the change at once, so a dropped card doesn't jump back while the server answers.
+        const before = snap()?.tasks.find((x) => x.id === id);
+        if (before) upsert("task", { ...before, ...body, updated_at: nowIso() });
+        if (USING_FIXTURES) return;
+        await call<Task>("PATCH", `/api/tasks/${id}`, body).then(
+          (t) => upsert("task", t),
+          (e) => {
+            if (before) upsert("task", before);
+            fail(e);
+          },
+        );
       },
 
       async answerQuestion(q, answer) {
