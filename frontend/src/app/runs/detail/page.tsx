@@ -12,13 +12,13 @@ import { HARNESS, SCORERS, ago, clock, usd } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
 
 const STATUS: Record<Run["status"], { label: string; cls: string }> = {
-  running: { label: "Running", cls: "bg-hover text-ink" },
-  needs_input: { label: "Needs input", cls: "bg-amber-bg text-amber" },
-  done: { label: "Done", cls: "bg-green-bg text-green" },
-  failed: { label: "Failed", cls: "bg-red-bg text-red" },
+  running: { label: "Working now", cls: "border-transparent bg-hover text-ink" },
+  needs_input: { label: "Needs a decision", cls: "badge-amber" },
+  done: { label: "Finished", cls: "badge-green" },
+  failed: { label: "Failed", cls: "badge-red" },
 };
 
-const TABS = ["Timeline", "Scores", "Notes", "Artifacts"] as const;
+const TABS = ["Timeline", "Checks", "Notes", "Results"] as const;
 type Tab = (typeof TABS)[number];
 
 // A static route (/runs/detail?id=…) so the board builds with `output: "export"`.
@@ -45,7 +45,7 @@ function RunDetail() {
 
   // Chat-like: open at the latest step and follow new ones unless the reader scrolled up.
   useLayoutEffect(() => {
-    // A link to one step (evidence on the Scorers page) wins once, when that step has loaded.
+    // A link to one step (evidence on the Quality Checks page) wins once, when that step has loaded.
     const target = jumped.current || !window.location.hash ? null : document.getElementById(window.location.hash.slice(1));
     if (target) {
       jumped.current = true;
@@ -65,8 +65,8 @@ function RunDetail() {
   if (!run)
     return (
       <Empty
-        title="This run isn't on the board"
-        hint="It may belong to another server session. Go back to Runs to pick one."
+        title="This session isn't on the board"
+        hint="The link may be old. Open Activity to choose a session."
         icon={<Eye size={28} />}
       />
     );
@@ -87,26 +87,27 @@ function RunDetail() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-3.5">
-        <Link href="/runs" className="icon-btn" aria-label="Back to runs">
+        <Link href="/runs" className="icon-btn" aria-label="Back to Activity">
           <ChevronLeft size={20} />
         </Link>
         <Avatar teammate={owner} size={36} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">{run.title}</h1>
-          <p className="truncate text-[15px] text-ink-3">
+          <p className="truncate text-[15px] text-ink-3 tabular-nums">
             {owner?.name} · {HARNESS[run.harness]}
             {run.model && <> · {run.model}</>}
             {run.branch && <> · {run.branch}</>} · started {ago(run.started_at, now)} · {usd(run.cost_usd)}
           </p>
         </div>
-        <span className={`badge border-transparent ${st.cls}`}>{st.label}</span>
+        <span className={`badge ${st.cls}`}>{st.label}</span>
         <ModeBadge run={run} />
         {prevented && <PreventedBadge />}
         <button
           className={`icon-btn ${drawer ? "bg-hover" : ""}`}
           onClick={() => setDrawer((d) => !d)}
-          aria-label="Toggle details drawer"
-          title="Timeline, scores, notes, artifacts"
+          aria-label={drawer ? "Hide details" : "Show details"}
+          aria-pressed={drawer}
+          title={drawer ? "Hide details" : "Show timeline, checks, notes and results"}
         >
           <PanelRight size={19} />
         </button>
@@ -117,7 +118,10 @@ function RunDetail() {
           {forOwner.length > 0 && (
             <section className="max-h-[40%] shrink-0 overflow-y-auto border-b border-line px-6 py-4">
               <div className="mx-auto flex max-w-3xl flex-col gap-2">
-                <p className="eyebrow">Notes for {owner?.name}</p>
+                <div>
+                  <p className="font-semibold">Notes for {owner?.name ?? "the engineer"}</p>
+                  <p className="text-[15px] text-ink-3">Private note for engineer — never sent to AI</p>
+                </div>
                 {forOwner.map((n) => (
                   <NoteCard key={n.id} note={n} showWhere />
                 ))}
@@ -135,7 +139,7 @@ function RunDetail() {
             <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-6">
               {run.summary && (
                 <p className="rounded-xl border border-line px-4 py-3 text-base text-ink-2">
-                  <span className="mr-2 text-[15px] font-semibold text-ink-3">Grok summary</span>
+                  <span className="mr-2 text-[15px] font-semibold text-ink-3">Summary by Grok</span>
                   {run.summary}
                 </p>
               )}
@@ -144,8 +148,8 @@ function RunDetail() {
                 <StepList run={run} events={evs} questions={questions} notes={runNotes} />
               ) : (
                 <Empty
-                  title={run.status === "running" ? "Waiting for the first step…" : "No steps on this browser yet"}
-                  hint="Steps appear here as the bridge sends them."
+                  title={run.status === "running" ? "Waiting for the first step…" : "No steps to show yet"}
+                  hint="Each step appears here as the agent works."
                   icon={run.status === "running" ? <Spinner size={22} /> : undefined}
                 />
               )}
@@ -160,25 +164,25 @@ function RunDetail() {
               {TABS.map((t) => (
                 <button key={t} className={`pill h-9 px-3.5 ${tab === t ? "pill-active" : ""}`} onClick={() => setTab(t)}>
                   {t}
-                  {t === "Notes" && runNotes.length > 0 && <span className="opacity-70">{runNotes.length}</span>}
+                  {t === "Notes" && runNotes.length > 0 && <span className="opacity-70 tabular-nums">{runNotes.length}</span>}
                 </button>
               ))}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               {tab === "Timeline" && <Timeline events={evs} />}
-              {tab === "Scores" && <Scores scores={scores} />}
+              {tab === "Checks" && <Scores scores={scores} />}
               {tab === "Notes" && (
                 <div className="flex flex-col gap-3">
                   {/* The server needs task_id for a task note, or run_id + event_id for a step note. */}
                   {run.task_id ? (
-                    <PinNoteButton anchor={{ kind: "task", task_id: run.task_id, run_id: run.id }} defaultFor={run.teammate_id} where="this run" />
+                    <PinNoteButton anchor={{ kind: "task", task_id: run.task_id, run_id: run.id }} defaultFor={run.teammate_id} where="this session" />
                   ) : evs.length > 0 ? (
                     <PinNoteButton anchor={{ kind: "run_step", run_id: run.id, event_id: evs[evs.length - 1].id }} defaultFor={run.teammate_id} where="the latest step" />
                   ) : null}
-                  {runNotes.length ? runNotes.map((n) => <NoteCard key={n.id} note={n} showWhere />) : <Empty title="No sticky notes" hint="Pin one on a step or on the run." />}
+                  {runNotes.length ? runNotes.map((n) => <NoteCard key={n.id} note={n} showWhere />) : <Empty title="No notes yet" hint="Leave a private note for the engineer. The AI agent never sees it." />}
                 </div>
               )}
-              {tab === "Artifacts" && <Artifacts events={evs} task={task} />}
+              {tab === "Results" && <Artifacts events={evs} task={task} />}
             </div>
           </aside>
         )}
@@ -188,20 +192,24 @@ function RunDetail() {
 }
 
 function FollowUp({ run }: { run: Run }) {
-  const { followUp, me, setPickerOpen } = useFactory();
+  const { snapshot, followUp, me, setPickerOpen } = useFactory();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const active = run.status === "running" || run.status === "needs_input";
+  const recording = snapshot?.mode === "replay" || run.mode === "replay";
   if (!run.steerable)
     return (
       <div className="border-t border-line bg-canvas px-6 py-4 text-center text-[15px] text-ink-3">
-        <Eye size={16} className="mr-1.5 inline" />
-        View only, started in {HARNESS[run.harness]}. Follow-ups work for live Claude Code and Codex runs.
+        <Eye size={16} className="mr-1.5 inline" aria-hidden />
+        <b className="font-semibold text-ink-2">Watch only.</b>{" "}
+        {recording
+          ? "This is a recording, so messages can't reach the agent."
+          : `You can follow this ${HARNESS[run.harness]} session, but the board can't send messages to it.`}
       </div>
     );
   return (
     <form
-      className="border-t border-line px-6 py-4"
+      className="border-t border-line bg-card px-6 py-4"
       onSubmit={async (e) => {
         e.preventDefault();
         if (!text.trim() || sending) return;
@@ -214,41 +222,43 @@ function FollowUp({ run }: { run: Run }) {
       <div className="mx-auto flex max-w-3xl flex-col gap-2">
         {active && !me && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-line bg-amber-bg/60 px-3.5 py-2 text-[15px] text-ink">
-            <span>Pick your teammate to send a follow-up.</span>
+            <span>Choose who you are, so the agent knows who is writing.</span>
             <button type="button" className="btn btn-sm border-ink" onClick={() => setPickerOpen(true)}>
-              Pick teammate
+              Choose your name
             </button>
           </div>
         )}
         <div className="flex items-center gap-2">
           <input
             className="field h-12"
-            placeholder={active ? (me ? "Follow up: steer the agent…" : "Pick your teammate to send a follow-up…") : "This run has finished"}
+            aria-label="Message to the agent"
+            placeholder={active ? (me ? "Tell the agent what to do next…" : "Choose your name to send a message…") : "This session has ended"}
             value={text}
             disabled={!active || sending}
             onChange={(e) => setText(e.target.value)}
           />
-          <button className="btn btn-primary size-12 px-0" disabled={!active || !text.trim() || sending} aria-label="Send follow-up">
-            <ArrowUp size={19} />
+          <button className="btn btn-primary size-12 px-0" disabled={!active || !text.trim() || sending} aria-label="Send message to the agent">
+            {sending ? <Spinner /> : <ArrowUp size={19} />}
           </button>
         </div>
+        {active && <p className="text-[15px] text-ink-3">Your message goes straight to the AI agent. For a private message to the engineer, leave a note instead.</p>}
       </div>
     </form>
   );
 }
 
 const KIND_LABEL: Record<RunEvent["kind"], string> = {
-  prompt: "Prompt",
+  prompt: "Request",
   assistant: "Agent",
-  tool_call: "Tool",
+  tool_call: "Action",
   tool_result: "Result",
-  question: "Question",
-  answer: "Answer",
-  follow_up: "Follow-up",
-  blocked: "Prevented",
-  artifact: "Artifact",
+  question: "Question for the team",
+  answer: "Team answer",
+  follow_up: "New message",
+  blocked: "Blocked before damage",
+  artifact: "Output",
   error: "Error",
-  done: "Done",
+  done: "Finished",
 };
 const KIND_DOT: Partial<Record<RunEvent["kind"], string>> = {
   question: "bg-amber",
@@ -269,7 +279,7 @@ function Timeline({ events }: { events: RunEvent[] }) {
         const gap = prev ? (new Date(e.ts).getTime() - new Date(prev.ts).getTime()) / 60_000 : 0;
         return (
           <li key={e.id}>
-            {gap >= 4 && <p className="py-1.5 pl-7 text-[15px] text-ink-3 italic">Idle for {Math.round(gap)}m</p>}
+            {gap >= 4 && <p className="py-1.5 pl-7 text-[15px] text-ink-3 tabular-nums">Quiet for {Math.round(gap)} min</p>}
             <a href={`#step-${e.id}`} className="flex items-start gap-3 rounded-lg px-1.5 py-1.5 hover:bg-hover">
               <span className={`mt-2 size-2.5 shrink-0 rounded-full ${KIND_DOT[e.kind] ?? "bg-line-strong"}`} />
               <span className="w-12 shrink-0 pt-0.5 text-[15px] text-ink-3 tabular-nums">{clock(e.ts)}</span>
@@ -286,26 +296,26 @@ function Timeline({ events }: { events: RunEvent[] }) {
 }
 
 function Scores({ scores }: { scores: ScoreResult[] }) {
-  if (!scores.length) return <Empty title="Not scored yet" hint="Scorers run when the run reaches done." />;
+  if (!scores.length) return <Empty title="Not checked yet" hint="Quality checks run when the session finishes." />;
   const passed = scores.filter((s) => s.passed).length;
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 px-1 pb-1">
         <ScoreRing scores={scores} size={44} />
-        <p className="text-base">
-          <b>{passed}</b> of {scores.length} scorers passed
+        <p className="text-base tabular-nums">
+          <b>{passed}</b> of {scores.length} checks passed
         </p>
       </div>
       {scores.map((s) => (
-        <div key={s.id} className={`rounded-xl border p-3.5 ${s.passed ? "border-line" : "border-red/30 bg-red-bg/40"}`}>
+        <div key={s.id} className={`rounded-xl border p-3.5 ${s.passed ? "border-line" : "border-red-line bg-red-bg/40"}`}>
           <div className="flex items-center gap-2">
             <span className={`size-2.5 rounded-full ${s.passed ? "bg-green" : "bg-red"}`} />
             <span className="flex-1 font-semibold">{SCORERS[s.scorer].label}</span>
-            <span className="text-[15px] text-ink-3">{s.kind === "llm_judge" ? "Grok judge" : "Code"}</span>
+            <span className="text-[15px] text-ink-3">{s.kind === "llm_judge" ? "Grok AI review" : "Code check"}</span>
           </div>
           <p className={`mt-1 text-[15px] ${s.passed ? "text-ink-3" : "font-medium text-red"}`}>{s.classification}</p>
           {s.evidence.map((ev) => (
-            <a key={ev.event_id + ev.excerpt} href={`#step-${ev.event_id}`} className="mt-2 block rounded-lg bg-card px-2.5 py-1.5 font-mono text-[15px] break-all text-ink-2 ring-1 ring-line hover:ring-ink">
+            <a key={ev.event_id + ev.excerpt} href={`#step-${ev.event_id}`} className="mt-2 block rounded-lg bg-card px-2.5 py-1.5 font-mono text-[15px] break-all text-ink-2 ring-1 ring-line hover:ring-blue" title="Show this step">
               {ev.excerpt}
             </a>
           ))}
@@ -318,9 +328,9 @@ function Scores({ scores }: { scores: ScoreResult[] }) {
 function Artifacts({ events, task }: { events: RunEvent[]; task?: { artifacts: { kind: string; label: string; url: string | null }[] } }) {
   const fromEvents = events
     .filter((e) => e.kind === "artifact")
-    .map((e) => ({ kind: "event", label: e.text ?? "Artifact", url: typeof e.args?.url === "string" ? e.args.url : null }));
+    .map((e) => ({ kind: "event", label: e.text ?? "Output", url: typeof e.args?.url === "string" ? e.args.url : null }));
   const all = [...(task?.artifacts ?? []), ...fromEvents].filter((a, i, arr) => arr.findIndex((b) => b.label === a.label) === i);
-  if (!all.length) return <Empty title="No artifacts yet" hint="PRs, plans and test runs show up here." />;
+  if (!all.length) return <Empty title="No results yet" hint="Code changes, plans and test results show up here." />;
   return (
     <ul className="flex flex-col gap-2">
       {all.map((a) => (
