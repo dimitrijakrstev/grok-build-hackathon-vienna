@@ -169,14 +169,23 @@ def langfuse_enabled() -> bool:
 
 def _make_sdk() -> Any:
     api_key = os.environ.get("XAI_API_KEY")
-    if not api_key:
-        raise RuntimeError("XAI_API_KEY is not set; add it to .env")
-    if langfuse_enabled():
-        from langfuse.openai import AsyncOpenAI
-    else:
-        from openai import AsyncOpenAI
-    # No SDK retries: a retried attempt may be billed, but only the last one would reach the ledger.
-    return AsyncOpenAI(api_key=api_key, base_url=XAI_BASE_URL, timeout=120, max_retries=0)
+    if api_key:
+        if langfuse_enabled():
+            from langfuse.openai import AsyncOpenAI
+        else:
+            from openai import AsyncOpenAI
+        # No SDK retries: a retried attempt may be billed, but only the last one would reach the ledger.
+        return AsyncOpenAI(api_key=api_key, base_url=XAI_BASE_URL, timeout=120, max_retries=0)
+    from app.grok.cli_transport import GrokCliClient, find_grok_binary
+
+    cli_path = find_grok_binary()
+    if cli_path is not None:
+        log.info("XAI_API_KEY is not set; using sandboxed Grok Build CLI (%s)", cli_path)
+        return GrokCliClient(binary=cli_path)
+    raise RuntimeError(
+        "XAI_API_KEY is not set and the `grok` CLI was not found (checked PATH and ~/.local/bin); "
+        "add XAI_API_KEY to .env or install and sign in to the Grok Build CLI"
+    )
 
 
 def _sdk_client() -> Any:

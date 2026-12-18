@@ -23,7 +23,8 @@ SKILL = "---\nname: verify\ndescription: Check work\n---\nRun pytest before clai
 async def respond(**request):
     text = ""
     output = []
-    if request["model"] == "grok-4.3":
+    if "text" not in request and "tools" not in request:
+        assert request["model"] == "grok-4.7"
         assert CLAIM in request["input"]
         text = "Reports success"
     elif "text" in request:
