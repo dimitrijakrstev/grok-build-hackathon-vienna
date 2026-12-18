@@ -6,3 +6,11 @@ rules:
     tool: Bash
     pattern: '--no-verify'
     message: Never skip git hooks. Fix what the hook reports instead.
+  - id: no-env-access
+    tool: Bash
+    pattern: '\.env\b'
+    message: Never read, copy, or source .env files. Leave secrets where they are.
+  - id: no-recursive-delete
+    tool: Bash
+    pattern: 'rm\s+(-rf|-fr)\b'
+    message: Never recursively force-delete. Remove a specific path you can inspect instead.
