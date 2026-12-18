@@ -36,3 +36,10 @@ Topic changed at kickoff. Created this repo from the prep repo's setup (`nmeskov
 - **Decisions:** `frontend/` is the UI and `web/` is dropped, so `SPEC.md`, ADR 0001 and CI stay as they are. The mock CEO user is gone: the server accepts only the four teammates, and the board claims to show real data.
 - **Verified:** 24 checks in two browsers on one laptop, with synthetic data and a fake bridge; a reply cleared the card in the other browser in about 0.8 s. A real Claude Code run through the bridge was blocked by a guardrail, asked a question, resumed after the answer and took a follow-up.
 - **Learned:** Next.js blocks its dev server for other hosts unless `allowedDevOrigins` lists them. `NEXT_PUBLIC_API_URL` is fixed at build time. The guard hook treats any flag that starts with `--no-verify` as `--no-verify`. PR heads moved during reviews, so merge with `--match-head-commit`.
+
+## 2026-12-18 16:38 — live demo proven and code frozen (task 06, second part)
+
+- **Outcome:** one process serves the board, API and WebSocket on port 8000. The question, sticky-note and prevented beats ran live on the merged code. A 108-second stage recording plays back in Replay Mode with all beats and ten scores.
+- **Where:** `f4a3146`. Merged since the 15:48 handoff: #42, #43, #44, #45, #47, #48, #49, #50, #51, #52, #53, #54, #55. #34 is closed.
+- **Decisions:** the stage recording drops the raw steps of imported runs and keeps their cards, summaries and scores. The full history fails `scripts/preflight.py --check-replay`, and one imported Codex session contained a real home path.
+- **Learned:** the recording header holds every event of every run on the board, not only the take. A server started inside an agent session can die with it, so start it in its own session. Claude refuses a `.env` prompt before any tool call, so that prompt never shows a block. A backfill import fills the four Grok slots and delays live scores.
