@@ -87,6 +87,13 @@ body {
   }
 }
 
+/* while a board card is dragged */
+body.dragging-card,
+body.dragging-card * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
 /* needs input glows amber */
 @keyframes glow {
   0%,
@@ -135,7 +142,24 @@ body {
   animation: rise 0.25s ease-out both;
 }
 
+/* Sidebar text waits for the sidebar to finish widening (200ms), then fades in.
+   The animation restarts each time the label stops being display:none. */
+@keyframes label-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.sidebar-label {
+  animation: label-in 0.16s ease-out 0.18s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .sidebar-label,
   .glow,
   .dot-live,
   .rise {

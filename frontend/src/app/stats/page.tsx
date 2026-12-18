@@ -14,7 +14,9 @@ export default function StatsPage() {
   const applied = snapshot.proposals.filter((p) => p.status === "applied").length;
   const scoredRuns = new Set(snapshot.scores.map((s) => s.run_id)).size;
   const failures = snapshot.scores.filter((s) => !s.passed).length;
-  const wasted = snapshot.clusters.reduce((a, c) => a + c.wasted_usd, 0);
+  // Each failing run counts once, however many scorers it failed.
+  const failedRuns = new Set(snapshot.scores.filter((s) => !s.passed).map((s) => s.run_id));
+  const wasted = snapshot.runs.reduce((a, r) => a + (failedRuns.has(r.id) ? r.cost_usd : 0), 0);
 
   return (
     <>
@@ -33,7 +35,6 @@ export default function StatsPage() {
           <div className="grid grid-cols-3 gap-3 max-lg:grid-cols-1">
             <Tile label="Questions answered" value={answered} />
             <Tile label="Sticky notes pinned" value={notes} />
-            <Tile label="Proposals applied" value={applied} />
           </div>
         </section>
         <section className="flex flex-col gap-3">
@@ -41,7 +42,8 @@ export default function StatsPage() {
           <div className="grid grid-cols-3 gap-3 max-lg:grid-cols-1">
             <Tile label="Runs scored" value={scoredRuns} />
             <Tile label="Failures caught" value={failures} tone="red" />
-            <Tile label="Wasted agent spend found" value={usd(wasted)} tone="red" />
+            <Tile label="Spend on failing runs" value={usd(wasted)} tone="red" />
+            <Tile label="Proposals applied" value={applied} />
           </div>
         </section>
       </div>

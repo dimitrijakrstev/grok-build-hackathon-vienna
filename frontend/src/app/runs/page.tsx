@@ -1,16 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { ListTree } from "lucide-react";
 import { NoteCount } from "@/components/notes";
 import { Avatar, Empty, HarnessBadge, ModeBadge, PageHead, PreventedBadge, ScoreRing } from "@/components/ui";
 import type { Run } from "@/lib/contract";
 import { ago, usd } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
-
-const FILTERS = ["All", "Running", "Needs input", "Done", "Failed", "Mine"] as const;
-type Filter = (typeof FILTERS)[number];
 
 const STATUS_DOT: Record<Run["status"], string> = {
   running: "bg-ink dot-live",
@@ -20,47 +16,18 @@ const STATUS_DOT: Record<Run["status"], string> = {
 };
 
 export default function RunsPage() {
-  const { snapshot, events, me } = useFactory();
+  const { snapshot, events } = useFactory();
   const now = useNow();
-  const [filter, setFilter] = useState<Filter>("All");
   if (!snapshot) return null;
 
-  const match: Record<Filter, (r: Run) => boolean> = {
-    All: () => true,
-    Running: (r) => r.status === "running",
-    "Needs input": (r) => r.status === "needs_input",
-    Done: (r) => r.status === "done",
-    Failed: (r) => r.status === "failed",
-    Mine: (r) => me !== null && r.teammate_id === me,
-  };
-  const runs = snapshot.runs.filter(match[filter]).sort((a, b) => b.started_at.localeCompare(a.started_at));
+  const runs = [...snapshot.runs].sort((a, b) => b.started_at.localeCompare(a.started_at));
 
   return (
     <>
-      <PageHead title="Runs" sub="Every agent session from every teammate: live, backfilled and replayed">
-        <div className="flex flex-wrap gap-1">
-          {FILTERS.map((f) => {
-            const n = snapshot.runs.filter(match[f]).length;
-            return (
-              <button key={f} className={`pill ${filter === f ? "pill-active" : ""}`} onClick={() => setFilter(f)}>
-                {f}
-                <span className="opacity-60">{n}</span>
-              </button>
-            );
-          })}
-        </div>
-      </PageHead>
+      <PageHead title="Runs" />
 
       {runs.length === 0 ? (
-        <Empty
-          title={`No runs under “${filter}”`}
-          hint={
-            filter === "Mine" && !me
-              ? "Pick your teammate in the sidebar to filter by your runs."
-              : "Runs appear as soon as a bridge or backfill sends them."
-          }
-          icon={<ListTree size={28} />}
-        />
+        <Empty title="No runs yet" hint="Runs appear as soon as a bridge or backfill sends them." icon={<ListTree size={28} />} />
       ) : (
         <ul className="divide-y divide-line">
           {runs.map((r) => {

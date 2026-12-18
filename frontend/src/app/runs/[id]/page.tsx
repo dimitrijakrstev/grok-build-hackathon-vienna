@@ -57,7 +57,11 @@ export default function RunDetailPage() {
   const questions = snapshot.questions.filter((q) => q.run_id === run.id);
   const scores = snapshot.scores.filter((s) => s.run_id === run.id);
   const runNotes = snapshot.notes.filter((n) => n.anchor.run_id === run.id || (run.task_id && n.anchor.task_id === run.task_id));
-  const forOwner = runNotes.filter((n) => n.for_teammate_id === run.teammate_id && n.anchor.kind !== "run_step");
+  // A diff-line note belongs to a proposal, not to one run: it shows on each of the developer's runs until seen.
+  const diffNotes = snapshot.notes.filter(
+    (n) => n.anchor.kind === "diff_line" && n.for_teammate_id === run.teammate_id && !n.seen_at && !runNotes.includes(n),
+  );
+  const forOwner = [...diffNotes, ...runNotes.filter((n) => n.for_teammate_id === run.teammate_id && n.anchor.kind !== "run_step")];
   const task = snapshot.tasks.find((t) => t.id === run.task_id);
   const prevented = evs.some((e) => e.kind === "blocked");
   const st = STATUS[run.status];
@@ -92,6 +96,16 @@ export default function RunDetailPage() {
 
       <div className={`grid min-h-0 flex-1 ${drawer ? "grid-cols-[1fr_400px] max-xl:grid-cols-[1fr_340px]" : "grid-cols-1"}`}>
         <div className="flex min-h-0 flex-col">
+          {forOwner.length > 0 && (
+            <section className="max-h-[40%] shrink-0 overflow-y-auto border-b border-line px-6 py-4">
+              <div className="mx-auto flex max-w-3xl flex-col gap-2">
+                <p className="eyebrow">Notes for {owner?.name}</p>
+                {forOwner.map((n) => (
+                  <NoteCard key={n.id} note={n} showWhere />
+                ))}
+              </div>
+            </section>
+          )}
           <div
             ref={scroller}
             className="min-h-0 flex-1 overflow-y-auto"
@@ -101,15 +115,6 @@ export default function RunDetailPage() {
             }}
           >
             <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-6">
-              {forOwner.length > 0 && (
-                <section className="flex flex-col gap-2">
-                  <p className="eyebrow">Notes for {owner?.name}</p>
-                  {forOwner.map((n) => (
-                    <NoteCard key={n.id} note={n} showWhere />
-                  ))}
-                </section>
-              )}
-
               {run.summary && (
                 <p className="rounded-xl border border-line px-4 py-3 text-base text-ink-2">
                   <span className="mr-2 text-[15px] font-semibold text-ink-3">Grok summary</span>

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, Check, ChevronsUpDown, Gauge, KanbanSquare, ListTree, ShieldCheck, Sparkles, UserRound, WifiOff } from "lucide-react";
+import { BarChart3, Boxes, Check, ChevronsUpDown, Gauge, KanbanSquare, ListTree, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, UserRound, WifiOff } from "lucide-react";
 import { usd } from "@/lib/format";
 import { useFactory, useIsClient, type Connection } from "@/lib/useFactory";
 import { Avatar, ImploaMark, Skeleton, Spinner } from "./ui";
@@ -27,6 +27,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const isClient = useIsClient();
   const { snapshot, connection, toasts } = useFactory();
   const pathname = usePathname();
+  const [collapsed, setCollapsed] = useCollapsed();
 
   // Render nothing data-driven on the server: every screen is live client state.
   if (!isClient) return <LoadingShell />;
@@ -36,11 +37,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const counts: Record<string, number> = { "/": needsInput, "/self-improvement": toReview };
 
   return (
-    <div className="grid h-screen grid-cols-[264px_1fr] overflow-hidden max-xl:grid-cols-[76px_1fr]">
+    <div
+      data-collapsed={collapsed || undefined}
+      className="group/shell grid h-screen grid-cols-[264px_1fr] overflow-hidden transition-[grid-template-columns] duration-200 data-[collapsed]:grid-cols-[76px_1fr]"
+    >
       <aside className="flex min-h-0 flex-col px-3 pt-4 pb-3">
-        <Link href="/" className="mb-5 flex items-center gap-3 px-3 py-1 text-lg font-semibold tracking-tight max-xl:justify-center max-xl:px-0">
+        <Link href="/" className="mb-5 flex items-center gap-3 px-3 py-1 text-lg font-semibold tracking-tight group-data-[collapsed]/shell:justify-center group-data-[collapsed]/shell:px-0">
           <ImploaMark size={32} />
-          <span className="max-xl:hidden">Imploa Factory</span>
+          <span className="sidebar-label group-data-[collapsed]/shell:hidden">Imploa Factory</span>
         </Link>
         <nav className="flex flex-col gap-1">
           {NAV.map(({ href, label, icon: Icon }) => {
@@ -51,15 +55,15 @@ export function Shell({ children }: { children: ReactNode }) {
                 key={href}
                 href={href}
                 title={label}
-                className={`flex h-11 items-center gap-3 rounded-xl px-3 text-base transition-colors max-xl:justify-center ${
+                className={`flex h-11 items-center gap-3 rounded-xl px-3 text-base transition-colors group-data-[collapsed]/shell:justify-center ${
                   active ? "bg-card font-semibold shadow-[0_0_0_1px_var(--color-line)]" : "text-ink-2 hover:bg-hover"
                 }`}
               >
                 <Icon size={19} className="shrink-0" />
-                <span className="flex-1 max-xl:hidden">{label}</span>
+                <span className="sidebar-label flex-1 group-data-[collapsed]/shell:hidden">{label}</span>
                 {n > 0 && (
                   <span
-                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold max-xl:hidden ${
+                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold sidebar-label group-data-[collapsed]/shell:hidden ${
                       href === "/" ? "bg-amber-bg text-amber" : "bg-ink text-white"
                     }`}
                     title={href === "/" ? `${n} waiting for input` : `${n} to review`}
@@ -72,7 +76,7 @@ export function Shell({ children }: { children: ReactNode }) {
           })}
         </nav>
         <div className="flex-1" />
-        <Footer />
+        <Footer collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
       </aside>
 
       <main className="relative m-2 ml-0 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[20px] border border-line bg-card">
@@ -99,19 +103,46 @@ export function Shell({ children }: { children: ReactNode }) {
 /** Global strips: REPLAY on everything, lost connection. */
 function StatusStrip() {
   const { snapshot, connection } = useFactory();
-  if (snapshot?.mode === "replay")
-    return (
-      <div className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-[15px] font-semibold tracking-wide text-white">
-        REPLAY · a recorded stream from earlier today, not live
-      </div>
-    );
-  if (connection === "disconnected" && snapshot)
-    return (
-      <div className="flex items-center justify-center gap-2 bg-red-bg px-4 py-2 text-[15px] font-medium text-red">
-        <WifiOff size={16} /> Lost the server. Showing the last state; reconnecting…
-      </div>
-    );
-  return null;
+  if (!snapshot) return null;
+  return (
+    <>
+      {snapshot.mode === "replay" && (
+        <div className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-[15px] font-semibold tracking-wide text-white">
+          REPLAY · a recorded stream from earlier today, not live
+        </div>
+      )}
+      {connection === "disconnected" && (
+        <div className="flex items-center justify-center gap-2 bg-red-bg px-4 py-2 text-[15px] font-medium text-red">
+          <WifiOff size={16} /> Lost the server. Showing the last state; reconnecting…
+        </div>
+      )}
+    </>
+  );
+}
+
+const COLLAPSED_KEY = "factory.sidebar-collapsed";
+
+/** Sidebar open or closed. Remembered per browser; first visit closes it on screens under 1280px. */
+function useCollapsed() {
+  const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      const saved = localStorage.getItem(COLLAPSED_KEY);
+      if (saved !== null) return saved === "1";
+    } catch {
+      /* storage blocked: fall back to the screen width */
+    }
+    return window.matchMedia("(max-width: 1279px)").matches;
+  });
+  const set = (v: boolean) => {
+    setCollapsed(v);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, v ? "1" : "0");
+    } catch {
+      /* keep it for this page only */
+    }
+  };
+  return [collapsed, set] as const;
 }
 
 const MENU = [
@@ -120,7 +151,7 @@ const MENU = [
 ] as const;
 
 /** Sidebar footer: connection dot, Grok spend, presence avatars and teammate switcher. */
-function Footer() {
+function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { snapshot, connection, me, setMe, pickerOpen, setPickerOpen } = useFactory();
   const box = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
@@ -143,7 +174,15 @@ function Footer() {
 
   return (
     <div ref={box} className="relative flex flex-col gap-2.5 pt-3">
-      <div className="flex flex-col gap-2 px-2 max-xl:hidden">
+      <button
+        className="icon-btn size-8 text-ink-3 hover:text-ink group-data-[collapsed]/shell:mx-auto"
+        onClick={onToggle}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+      >
+        {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+      </button>
+      <div className="flex flex-col gap-2 px-2 group-data-[collapsed]/shell:hidden">
         <div className="flex items-center justify-between gap-2 text-[15px]">
           <span className="flex items-center gap-2 text-ink-2">
             <span className={`size-2.5 shrink-0 rounded-full ${c.dot}`} />
@@ -174,10 +213,10 @@ function Footer() {
         )}
       </div>
 
-      <div className="flex max-xl:justify-center">
+      <div className="flex group-data-[collapsed]/shell:justify-center">
         <button
           type="button"
-          className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors max-xl:w-auto max-xl:rounded-full max-xl:border-transparent max-xl:bg-transparent max-xl:p-0 ${
+          className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors group-data-[collapsed]/shell:w-auto group-data-[collapsed]/shell:rounded-full group-data-[collapsed]/shell:border-transparent group-data-[collapsed]/shell:bg-transparent group-data-[collapsed]/shell:p-0 ${
             current
               ? "border-line bg-card hover:bg-hover"
               : "border-amber-line bg-amber-bg/70 hover:bg-amber-bg"
@@ -195,9 +234,9 @@ function Footer() {
                 <UserRound size={19} />
               </span>
             )}
-            <span className={`absolute -right-0.5 -bottom-0.5 hidden size-3 rounded-full ring-2 ring-canvas max-xl:block ${c.dot}`} />
+            <span className={`absolute -right-0.5 -bottom-0.5 hidden size-3 rounded-full ring-2 ring-canvas group-data-[collapsed]/shell:block ${c.dot}`} />
           </span>
-          <span className="min-w-0 flex-1 leading-tight max-xl:hidden">
+          <span className="min-w-0 flex-1 leading-tight group-data-[collapsed]/shell:hidden">
             <span className="block truncate text-[15px] font-semibold text-ink">
               {current ? current.name : "Pick teammate"}
             </span>
@@ -205,7 +244,7 @@ function Footer() {
               {current ? current.role : "Choose who you are"}
             </span>
           </span>
-          <ChevronsUpDown size={16} className={`shrink-0 max-xl:hidden ${current ? "text-ink-3" : "text-amber"}`} />
+          <ChevronsUpDown size={16} className={`shrink-0 group-data-[collapsed]/shell:hidden ${current ? "text-ink-3" : "text-amber"}`} />
         </button>
       </div>
 

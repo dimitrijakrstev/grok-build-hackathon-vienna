@@ -64,7 +64,7 @@ interface State {
 
 type Action =
   | { type: "snapshot"; snapshot: Snapshot }
-  | { type: "upsert"; msg: WsMessage }
+  | { type: "upsert"; msg: WsMessage; onlyIfNew?: boolean }
   | { type: "events"; events: RunEvent[] };
 
 const LISTS = {
@@ -119,6 +119,7 @@ function reducer(state: State, action: Action): State {
       }
       const key = LISTS[msg.type];
       const list = state.snapshot[key] as { id: string }[];
+      if (action.onlyIfNew && list.some((x) => x.id === msg.data.id)) return state;
       return {
         ...state,
         snapshot: { ...state.snapshot, [key]: upsertById(list, msg.data as unknown as { id: string }) },
@@ -241,8 +242,8 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
   }, []);
 
-  const upsert = useCallback((type: WsMessage["type"], data: object) => {
-    dispatch({ type: "upsert", msg: { type, data: data as Record<string, unknown> } });
+  const upsert = useCallback((type: WsMessage["type"], data: object, onlyIfNew = false) => {
+    dispatch({ type: "upsert", msg: { type, data: data as Record<string, unknown> }, onlyIfNew });
   }, []);
 
   // ---- WebSocket: snapshot, upserts, presence heartbeats, reconnect ----
@@ -388,7 +389,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
       toast,
 
       async createTask(body) {
-        if (!USING_FIXTURES) return void (await call<Task>("POST", "/api/tasks", body).then((t) => upsert("task", t), fail));
+        if (!USING_FIXTURES) return void (await call<Task>("POST", "/api/tasks", body).then((t) => upsert("task", t, true), fail));
         upsert("task", {
           id: newId("t"),
           ...body,
@@ -505,7 +506,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
       },
 
       async runOptimizer() {
-        if (!USING_FIXTURES) return void (await call<Proposal>("POST", "/api/optimizer/run").then((p) => upsert("proposal", p), fail));
+        if (!USING_FIXTURES) return void (await call<Proposal>("POST", "/api/optimizer/run").then((p) => upsert("proposal", p, true), fail));
         const s = snap();
         const cluster = s?.clusters[0];
         if (!cluster) return toast("No failing runs to group yet");

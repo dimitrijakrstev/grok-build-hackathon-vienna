@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import Image from "next/image";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { Harness, Run, ScoreResult, Teammate } from "@/lib/contract";
@@ -24,15 +25,31 @@ export function Avatar({
   size = 32,
   ring,
 }: {
-  teammate: Pick<Teammate, "id" | "name"> | undefined;
+  teammate: (Pick<Teammate, "id" | "name"> & { avatar?: string }) | undefined;
   size?: number;
   ring?: boolean;
 }) {
+  const [broken, setBroken] = useState(false);
   if (!teammate) return null;
+  const ringCls = ring ? "ring-2 ring-card" : "";
+  if (teammate.avatar && !broken)
+    return (
+      <Image
+        src={teammate.avatar}
+        alt={teammate.name}
+        title={teammate.name}
+        width={size}
+        height={size}
+        onError={() => setBroken(true)}
+        draggable={false}
+        className={`shrink-0 rounded-full object-cover ${ringCls}`}
+        style={{ width: size, height: size }}
+      />
+    );
   return (
     <span
       title={teammate.name}
-      className={`inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ring ? "ring-2 ring-card" : ""}`}
+      className={`inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ringCls}`}
       style={{ width: size, height: size, background: tile(teammate.id), fontSize: Math.max(15, size * 0.4) }}
     >
       {initials(teammate.name).slice(0, size < 38 ? 1 : 2)}
@@ -109,7 +126,8 @@ export function ScoreRing({ scores, size = 34 }: { scores: ScoreResult[]; size?:
 
 export function Modal({ onClose, title, children, wide }: { onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // A dropdown inside the modal handles its own Escape and marks it handled.
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);

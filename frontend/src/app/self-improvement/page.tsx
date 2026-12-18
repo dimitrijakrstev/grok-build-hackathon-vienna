@@ -24,7 +24,7 @@ export default function SelfImprovementPage() {
   const drafting = ps.some((p) => p.status === "drafting");
   const count = (s: Proposal["status"]) => ps.filter((p) => p.status === s).length;
   const shown = ps.filter((p) =>
-    tab === "All" ? true : tab === "Applied" ? p.status === "applied" : p.status === "needs_review" || p.status === "drafting",
+    tab === "All" ? true : tab === "Applied" ? p.status === "applied" : p.status !== "applied" && p.status !== "rejected",
   );
   const spent = ps.reduce((a, p) => a + p.grok_cost_usd, 0);
 
@@ -107,7 +107,7 @@ function ProposalCard({ p }: { p: Proposal }) {
   const now = useNow();
   const [applying, setApplying] = useState(false);
   const cluster = snapshot?.clusters.find((c) => c.id === p.cluster_id);
-  const notes = snapshot?.notes.filter((n) => n.anchor.kind === "diff_line") ?? [];
+  const notes = snapshot?.notes.filter((n) => n.anchor.kind === "diff_line" && n.anchor.pr_url === p.pr_url) ?? [];
   const firstOwner = cluster?.teammate_ids[0] ?? null;
   const prevented =
     p.status === "applied" && p.kind === "guardrail"
@@ -128,7 +128,22 @@ function ProposalCard({ p }: { p: Proposal }) {
             <Check size={16} /> Applied · PR merged
           </span>
         ) : p.status === "failed" ? (
-          <span className="badge h-9 border-red bg-red-bg px-3.5 text-red">PR creation failed</span>
+          <>
+            <span className="badge h-9 border-red bg-red-bg px-3.5 text-red">{p.unified_diff ? "PR failed" : "Optimizer failed"}</span>
+            {p.unified_diff && (
+              <button
+                className="btn"
+                disabled={applying}
+                onClick={async () => {
+                  setApplying(true);
+                  await applyProposal(p.id);
+                  setApplying(false);
+                }}
+              >
+                {applying && <Spinner />} Try again
+              </button>
+            )}
+          </>
         ) : p.status === "rejected" ? (
           <span className="badge h-9 px-3.5">Rejected</span>
         ) : (

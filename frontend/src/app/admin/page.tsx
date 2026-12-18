@@ -5,14 +5,10 @@ import { Avatar, PageHead } from "@/components/ui";
 import { ago, usd } from "@/lib/format";
 import { API_URL, USING_FIXTURES, useFactory, useNow } from "@/lib/useFactory";
 
-// The shared server's Grok spend cap (SPEC §5, GROK_SPEND_CAP_USD default).
-const SPEND_CAP_USD = 10;
-
 export default function AdminPage() {
   const { snapshot, connection } = useFactory();
   const now = useNow();
   if (!snapshot) return null;
-  const spendPct = Math.min(100, (snapshot.grok_spend_usd / SPEND_CAP_USD) * 100);
 
   return (
     <>
@@ -43,10 +39,7 @@ export default function AdminPage() {
           <h2 className="mb-3 font-semibold">Grok spend</h2>
           <div className="flex items-baseline gap-2">
             <span className="text-3xl font-semibold tabular-nums">{usd(snapshot.grok_spend_usd)}</span>
-            <span className="text-[15px] text-ink-3">of {usd(SPEND_CAP_USD)} cap on the shared server</span>
-          </div>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-hover">
-            <div className={`h-full rounded-full ${spendPct > 80 ? "bg-red" : "bg-ink"}`} style={{ width: `${spendPct}%` }} />
+            <span className="text-[15px] text-ink-3">on this server so far</span>
           </div>
         </section>
 
