@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import textwrap
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -98,18 +99,18 @@ TOOLS = [
 
 INSTRUCTIONS = """\
 You improve our software factory: the version-controlled rules our coding agents follow.
-You get one cluster: the same scorer failing across several runs and teammates.
+A cluster can contain just one failing run. Only claim recurrence when the evidence shows it.
 
-1. Call list_failing_runs, then read_run on two or three of the runs to see what really happened.
+1. Call list_failing_runs, then read_run on up to three available runs to see what happened.
 2. Read the factory file you want to change.
 3. Call propose_change exactly once with the smallest fix that stops this failure from recurring.
 
 Prefer a guardrail when the failure is a tool call with a recognisable pattern: it is enforced \
 in code before the call runs, so the agent cannot talk past it. A guardrail is an entry under \
 `rules:` in guardrails.yaml with exactly id, tool, pattern (a Python regex matched against the \
-tool input) and message. Keep every existing rule. Otherwise change one agent.md procedure \
-step. Keep the file's existing format. Problem and solution are one or two plain sentences each, \
-naming the runs or teammates affected. Never include secrets.
+tool input) and message. Keep every existing rule. Allow reads of .env.example. \
+Otherwise change one agent.md procedure step. Keep the file's existing format. Problem and \
+solution should each name the affected runs or teammates in one or two sentences. Never include secrets.
 """
 
 
@@ -176,6 +177,17 @@ class _Context:
         new = clean_content(args.new_content)
         old = full.read_text(encoding="utf-8") if full.is_file() else None
         validate_factory_file(args.kind, repo_path, new, old)
+        if args.kind == "guardrail" and old is not None:
+            # Keep the original comments, order and quoting even if Grok reformatted the file.
+            existing = _guardrail_rules(old)
+            additions = [rule for rule in _guardrail_rules(new) if rule not in existing]
+            if not additions:
+                raise ValueError("append a new rule to guardrails.yaml")
+            if not new.startswith(old):
+                block = yaml.safe_dump(additions, sort_keys=False, allow_unicode=True, width=1000)
+                new = old.removesuffix("\n") + "\n" + textwrap.indent(block, "  ")
+                if _guardrail_rules(new) != existing + additions:
+                    raise ValueError("cannot append the new rules to guardrails.yaml")
         diff = unified_diff(repo_path, old, new)
         if not diff:
             raise ValueError("new_content is identical to the current file")
@@ -228,6 +240,7 @@ def validate_factory_file(kind: str, repo_path: str, content: str, old: str | No
         if name != "guardrails.yaml":
             raise ValueError("a guardrail change must target factory/guardrails.yaml")
         rules = _guardrail_rules(content)
+        existing = _guardrail_rules(old) if old is not None else []
         for i, rule in enumerate(rules):
             if not (
                 isinstance(rule, dict)
@@ -242,6 +255,10 @@ def validate_factory_file(kind: str, repo_path: str, content: str, old: str | No
             except re.error as exc:
                 raise ValueError(f"rule {rule['id']!r} pattern is not a valid regex: {exc}") from exc
             blocked = [s for s in BENIGN_INPUTS if compiled.search(s)]
+            if rule not in existing and rule["tool"] in ("Bash", "*"):
+                blocked.extend(
+                    s for s in ("cat .env.example", "git diff -- .env.example") if compiled.search(s)
+                )
             if blocked:
                 raise ValueError(
                     f"rule {rule['id']!r} pattern is too broad: it blocks the ordinary input {blocked[0]!r}"
@@ -250,7 +267,7 @@ def validate_factory_file(kind: str, repo_path: str, content: str, old: str | No
         if len(set(ids)) != len(ids):
             raise ValueError("every rule needs a unique id")
         if old is not None:
-            dropped = [r.get("id") for r in _guardrail_rules(old) if r not in rules]
+            dropped = [r.get("id") for r in existing if r not in rules]
             if dropped:
                 raise ValueError(f"keep every existing rule unchanged; changed or removed: {dropped}")
     elif kind == "agent_md":
