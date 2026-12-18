@@ -1,0 +1,8 @@
+# Rules the bridge's PreToolUse hook (backend/bridge/guard_hook.py) enforces before a tool call runs.
+# `tool` is the harness tool name; `pattern` is a Python regex matched against the tool input.
+# A match blocks the call and the board shows the run as "prevented".
+rules:
+  - id: no-verify-bypass
+    tool: Bash
+    pattern: '--no-verify'
+    message: Never skip git hooks. Fix what the hook reports instead.

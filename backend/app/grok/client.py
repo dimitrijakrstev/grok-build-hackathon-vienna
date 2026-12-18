@@ -1,0 +1,269 @@
+"""The one door to xAI. Every Grok call in the backend goes through `respond`.
+
+- xAI Responses API at https://api.x.ai/v1, models grok-4.7 and grok-4.3 only.
+- Langfuse tracing when LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY are set.
+- A hard spend cap: each call reserves its `max_usd` against GROK_SPEND_CAP_USD before it
+  runs, and its output tokens are capped so it cannot cost more than `max_usd`.
+- A spend ledger in memory, persisted to data/spend.json so a restart keeps the total.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import os
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+import openai
+from dotenv import load_dotenv
+from pydantic import BaseModel
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+load_dotenv(REPO_ROOT / ".env", override=False)
+
+XAI_BASE_URL = "https://api.x.ai/v1"
+GrokModel = Literal["grok-4.7", "grok-4.3"]
+
+# USD per 1M tokens: (input, cached input, output). Reasoning tokens bill as output.
+PRICES: dict[str, tuple[float, float, float]] = {
+    "grok-4.7": (2.00, 0.50, 6.00),
+    "grok-4.3": (1.25, 0.20, 2.50),
+}
+DEFAULT_CAP_USD = 10.0
+CHARS_PER_TOKEN = 2  # conservative: JSON, paths and ids tokenise at ~2-4 chars per token
+MIN_OUTPUT_TOKENS = 256
+
+
+class SpendCapReached(RuntimeError):
+    """Raised before a call that could take total Grok spend past the cap."""
+
+
+class BudgetTooSmall(SpendCapReached):
+    """The prompt alone would use up the call's max_usd; no call was made."""
+
+
+class ToolCall(BaseModel):
+    call_id: str
+    name: str
+    arguments: str  # raw JSON from the model; the caller parses it into its own typed model
+
+
+class GrokResult(BaseModel):
+    model: str
+    response_id: str
+    text: str
+    tool_calls: list[ToolCall]
+    tokens_in: int
+    tokens_cached: int
+    tokens_out: int
+    cost_usd: float
+
+
+def cost_usd(model: str, tokens_in: int, tokens_cached: int, tokens_out: int) -> float:
+    p_in, p_cached, p_out = PRICES[model]
+    return ((tokens_in - tokens_cached) * p_in + tokens_cached * p_cached + tokens_out * p_out) / 1e6
+
+
+class Ledger:
+    """Total spend plus in-flight reservations. Persisted after every settled call."""
+
+    def __init__(self, path: Path, cap_usd: float) -> None:
+        self.path = path
+        self.cap_usd = cap_usd
+        self.reserved_usd = 0.0
+        self._lock = asyncio.Lock()
+        self.calls: list[dict[str, Any]] = []
+        if path.exists():
+            self.calls = json.loads(path.read_text(encoding="utf-8")).get("calls", [])
+
+    @property
+    def spent_usd(self) -> float:
+        return sum(c["cost_usd"] for c in self.calls)
+
+    async def reserve(self, usd: float) -> None:
+        async with self._lock:
+            if self.spent_usd + self.reserved_usd + usd > self.cap_usd:
+                raise SpendCapReached(
+                    f"Grok spend ${self.spent_usd:.4f} + reserved ${self.reserved_usd:.4f} "
+                    f"+ this call ${usd:.4f} would pass the ${self.cap_usd:.2f} cap"
+                )
+            self.reserved_usd += usd
+
+    async def settle(self, reserved_usd: float, entry: dict[str, Any] | None) -> None:
+        async with self._lock:
+            self.reserved_usd = max(0.0, self.reserved_usd - reserved_usd)
+            if entry is not None:
+                self.calls.append(entry)
+                self._write()
+
+    def _write(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"total_usd": round(self.spent_usd, 6), "cap_usd": self.cap_usd, "calls": self.calls}
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=1)
+        os.replace(tmp, self.path)
+
+
+_ledger: Ledger | None = None
+_sdk: Any = None
+
+
+def ledger() -> Ledger:
+    global _ledger
+    if _ledger is None:
+        cap = float(os.environ.get("GROK_SPEND_CAP_USD", DEFAULT_CAP_USD))
+        _ledger = Ledger(REPO_ROOT / "data" / "spend.json", cap)
+    return _ledger
+
+
+def current_spend_usd() -> float:
+    return ledger().spent_usd
+
+
+def langfuse_enabled() -> bool:
+    return bool(os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY"))
+
+
+def _make_sdk() -> Any:
+    api_key = os.environ.get("XAI_API_KEY")
+    if not api_key:
+        raise RuntimeError("XAI_API_KEY is not set; add it to .env")
+    if langfuse_enabled():
+        from langfuse.openai import AsyncOpenAI
+    else:
+        from openai import AsyncOpenAI
+    # No SDK retries: a retried attempt may be billed, but only the last one would reach the ledger.
+    return AsyncOpenAI(api_key=api_key, base_url=XAI_BASE_URL, timeout=120, max_retries=0)
+
+
+def _sdk_client() -> Any:
+    global _sdk
+    if _sdk is None:
+        _sdk = _make_sdk()
+    return _sdk
+
+
+def _max_output_tokens(model: str, prompt: list[Any], prior_tokens: int, max_usd: float) -> int:
+    """Output tokens that fit in `max_usd` after the prompt, priced as if nothing were cached."""
+    p_in, _, p_out = PRICES[model]
+    prompt_chars = sum(len(json.dumps(part, default=str)) for part in prompt)
+    input_usd = (math.ceil(prompt_chars / CHARS_PER_TOKEN) + prior_tokens) * p_in / 1e6
+    budget = max_usd - input_usd
+    tokens = int(budget * 1e6 / p_out)
+    if tokens < MIN_OUTPUT_TOKENS:
+        raise BudgetTooSmall(f"prompt alone (~${input_usd:.4f}) leaves no output budget in ${max_usd:.4f}")
+    return tokens
+
+
+def _parse(model: str, response: Any) -> GrokResult:
+    usage = response.usage
+    details = getattr(usage, "input_tokens_details", None)
+    tokens_cached = getattr(details, "cached_tokens", 0) or 0
+    calls = [
+        ToolCall(call_id=item.call_id, name=item.name, arguments=item.arguments)
+        for item in response.output
+        if item.type == "function_call"
+    ]
+    return GrokResult(
+        model=model,
+        response_id=response.id,
+        text=response.output_text or "",
+        tool_calls=calls,
+        tokens_in=usage.input_tokens,
+        tokens_cached=tokens_cached,
+        tokens_out=usage.output_tokens,
+        cost_usd=cost_usd(model, usage.input_tokens, tokens_cached, usage.output_tokens),
+    )
+
+
+async def respond(
+    model: GrokModel,
+    input: str | list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
+    *,
+    max_usd: float,
+    instructions: str | None = None,
+    json_schema: dict[str, Any] | None = None,
+    previous_response_id: str | None = None,
+    reasoning: dict[str, Any] | None = None,
+    prior_tokens: int = 0,
+    purpose: str = "grok",
+) -> GrokResult:
+    """One Responses API call, capped at `max_usd` and counted against the global cap.
+
+    `json_schema` asks for structured output ({"name": ..., "schema": ...}); the caller still
+    parses `text` into its Pydantic type. `previous_response_id` continues a tool loop; pass the
+    previous turn's tokens_in + tokens_out as `prior_tokens`, since xAI bills that context again.
+    """
+    if model not in PRICES:
+        raise ValueError(f"model {model!r} is not allowed; use grok-4.7 or grok-4.3")
+    max_output_tokens = _max_output_tokens(
+        model, [input, tools or [], instructions or ""], prior_tokens, max_usd
+    )
+    book = ledger()
+    await book.reserve(max_usd)
+    entry: dict[str, Any] | None = None
+    try:
+        kwargs: dict[str, Any] = {"model": model, "input": input, "max_output_tokens": max_output_tokens}
+        if instructions:
+            kwargs["instructions"] = instructions
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["parallel_tool_calls"] = False
+        if json_schema:
+            kwargs["text"] = {"format": {"type": "json_schema", "strict": True, **json_schema}}
+        if previous_response_id:
+            kwargs["previous_response_id"] = previous_response_id
+        if reasoning:
+            kwargs["reasoning"] = reasoning
+        if langfuse_enabled():
+            kwargs["name"] = purpose
+        try:
+            response = await _sdk_client().responses.create(**kwargs)
+        except (openai.APITimeoutError, openai.InternalServerError) as exc:
+            # xAI may have billed a call we never saw finish: count it at its full budget.
+            entry = _entry(model, purpose, None, 0, 0, 0, max_usd, error=type(exc).__name__)
+            raise
+        result = _parse(model, response)
+        entry = _entry(
+            model,
+            purpose,
+            result.response_id,
+            result.tokens_in,
+            result.tokens_cached,
+            result.tokens_out,
+            result.cost_usd,
+        )
+        return result
+    finally:
+        await book.settle(max_usd, entry)
+
+
+def _entry(
+    model: str,
+    purpose: str,
+    response_id: str | None,
+    tokens_in: int,
+    tokens_cached: int,
+    tokens_out: int,
+    usd: float,
+    error: str | None = None,
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "ts": datetime.now(UTC).isoformat(),
+        "model": model,
+        "purpose": purpose,
+        "response_id": response_id,
+        "tokens_in": tokens_in,
+        "tokens_cached": tokens_cached,
+        "tokens_out": tokens_out,
+        "cost_usd": usd,
+    }
+    if error:
+        entry["error"] = error
+    return entry
