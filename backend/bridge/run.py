@@ -89,7 +89,8 @@ _OPTIONS_RE = re.compile(rf"^{_MARKUP}options[*_`]*\s*:[*_`]*\s*(?P<text>.*)$", 
 
 # "I'll wait for your answer." or "Let me know ...", but not "I keep working while waiting on tests".
 _WAITING_RE = re.compile(
-    r"^\W*(?:let me know\b|(?:(?:i\W?ll|i will|i\W?m|i am)\s+)?(?:a?wait|a?waiting)\b.{0,40}\byour?\b)",
+    r"^\W*(?:let me know\b|(?:(?:i\W?ll|i will|i\W?m|i am)\s+)?(?:a?wait|a?waiting)\b.{0,40}"
+    r"\b(?:your?|input|answer|reply|response|decision|choice|confirmation|approval|reviewer)\b)",
     re.IGNORECASE,
 )
 _PLACEHOLDER_RE = re.compile(r"^<[^<>]*>$")  # the protocol quoted as an example, not a question

@@ -69,6 +69,8 @@ def test_the_protocol_text_documents_the_format_parse_question_reads():
         "```\nQUESTION: Which one?\nOPTIONS: a | b\n```",
         "```text\nQUESTION: Which one?\nOPTIONS: a | b\n```\n\nI'll wait for your answer.",
         "QUESTION: Which one?\nOPTIONS: a | b\nLet me know which you prefer.",
+        "QUESTION: Which one?\nOPTIONS: a | b\nWaiting for input.",
+        "QUESTION: Which one?\nOPTIONS: a | b\nI'll wait for the reviewer.",
         "QUESTION: Which one?\nOPTIONS: a | b\nI\u2019ll wait for your choice.",
     ],
 )
