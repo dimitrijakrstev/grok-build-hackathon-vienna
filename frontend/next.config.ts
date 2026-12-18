@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // A static site in out/, served by the FastAPI server on :8000 next to /api and /ws.
+  output: "export",
+  trailingSlash: true,
+  images: { unoptimized: true },
   // No Next.js dev badge: it overlaps the sidebar's profile button.
   devIndicators: false,
   // Teammates open the dev server through its LAN address.

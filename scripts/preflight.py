@@ -68,13 +68,13 @@ async def check(probe):
 async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", default="http://127.0.0.1:8000")
-    parser.add_argument("--frontend", default="http://127.0.0.1:3000")
+    parser.add_argument("--frontend", help="board URL; default: the backend's own / (one process)")
     parser.add_argument("--recording", type=Path, default=ROOT / "data/replay/demo.jsonl")
     args = parser.parse_args()
     backend = args.backend.rstrip("/")
     probes = {
         "Backend /api/snapshot": http_check(backend + "/api/snapshot", snapshot=True),
-        "Frontend": http_check(args.frontend),
+        "Board UI /": http_check(args.frontend or backend + "/"),
         "WebSocket /ws": socket_check(backend),
         "GitHub auth": github(),
         "Replay file": recording(args.recording),

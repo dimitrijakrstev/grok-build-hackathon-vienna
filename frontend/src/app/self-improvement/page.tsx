@@ -182,7 +182,7 @@ function ProposalCard({ p }: { p: Proposal }) {
               const r = snapshot?.runs.find((x) => x.id === id);
               const t = snapshot?.teammates.find((x) => x.id === r?.teammate_id);
               return (
-                <Link key={id} href={`/runs/${id}`} className="badge bg-card pl-1 hover:bg-hover" title={r?.title}>
+                <Link key={id} href={`/runs/detail?id=${encodeURIComponent(id)}`} className="badge bg-card pl-1 hover:bg-hover" title={r?.title}>
                   <Avatar teammate={t} size={22} /> {t?.name ?? id}
                 </Link>
               );
@@ -208,7 +208,7 @@ function ProposalCard({ p }: { p: Proposal }) {
             <ShieldCheck size={18} />
             <span className="font-semibold">Prevented in {prevented.length} {prevented.length === 1 ? "run" : "runs"} since it was applied</span>
             {prevented.map((r) => (
-              <Link key={r.id} href={`/runs/${r.id}`} className="underline">
+              <Link key={r.id} href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className="underline">
                 {r.title}
               </Link>
             ))}

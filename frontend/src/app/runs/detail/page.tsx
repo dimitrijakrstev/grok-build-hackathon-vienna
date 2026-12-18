@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronLeft, Eye, ExternalLink, PanelRight } from "lucide-react";
 import { NoteCard, PinNoteButton } from "@/components/notes";
 import { StepList } from "@/components/StepList";
@@ -21,8 +21,17 @@ const STATUS: Record<Run["status"], { label: string; cls: string }> = {
 const TABS = ["Timeline", "Scores", "Notes", "Artifacts"] as const;
 type Tab = (typeof TABS)[number];
 
+// A static route (/runs/detail?id=…) so the board builds with `output: "export"`.
 export default function RunDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  return (
+    <Suspense fallback={null}>
+      <RunDetail />
+    </Suspense>
+  );
+}
+
+function RunDetail() {
+  const id = useSearchParams().get("id") ?? "";
   const { snapshot, snapshotVersion, events, loadEvents } = useFactory();
   const now = useNow();
   const [drawer, setDrawer] = useState(true);

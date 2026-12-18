@@ -2,6 +2,9 @@
 
     cd backend && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 
+It also serves the board from `frontend/out` at `/` once `pnpm build` has made it
+(`scripts/start.sh` does both), so one port carries the UI, `/api` and `/ws`.
+
 Environment: `FACTORY_MODE=replay` plays `data/replay/demo.jsonl` instead of going live.
 `FACTORY_RECORD=<path>` records the live stream into such a file; a relative path starts at
 the repo root. `FACTORY_DATA_DIR` moves the saved state.
@@ -23,6 +26,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.factory_git import FactoryGitError
 from app.replay import Recorder, load_recording, play
@@ -87,6 +91,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (board, runs, improve, sockets):
         app.include_router(module.router)
     _document_socket_messages(app)
+    # Last, so /api and /ws match first. Without a build the server runs API-only.
+    site = (settings.repo if settings else REPO_ROOT) / "frontend" / "out"
+    if site.is_dir():
+
+        @app.api_route(
+            "/api/{rest:path}", methods=["GET", "POST", "PATCH", "PUT", "DELETE"], include_in_schema=False
+        )
+        async def no_such_api(rest: str) -> JSONResponse:
+            """Keep API misses JSON instead of the board's 404 page."""
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+
+        app.mount("/", StaticFiles(directory=site, html=True), name="board")
     return app
 
 

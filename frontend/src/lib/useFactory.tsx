@@ -2,9 +2,10 @@
 
 // The one client store. Holds the Snapshot from /ws, applies every WsMessage upsert
 // by id, and exposes the REST actions from SPEC.md section 5. Live by default:
-// without NEXT_PUBLIC_API_URL it talks to port 8000 on the host that served the
-// board. Dev fixtures run only when NEXT_PUBLIC_API_URL=fixtures, so a demo build
-// never silently shows sample data.
+// without NEXT_PUBLIC_API_URL it talks to the server that served the board
+// (scripts/start.sh), or to port 8000 on the same host from `next dev` on :3000.
+// Dev fixtures run only when NEXT_PUBLIC_API_URL=fixtures, so a demo build never
+// silently shows sample data.
 
 import {
   createContext,
@@ -35,12 +36,13 @@ import { fixtureEvents, fixtureFactory, fixtureSnapshot } from "./fixtures";
 const RAW_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/$/, "");
 export const USING_FIXTURES = RAW_API_URL === "fixtures";
 
-/** The server's base URL: the explicit one, else this board's host on port 8000. Browser only. */
+/** The server's base URL: the explicit one, else the board's own origin (port 8000 from `next dev`). Browser only. */
 export function apiUrl(): string {
   if (USING_FIXTURES) return "";
   if (RAW_API_URL) return RAW_API_URL;
   if (typeof window === "undefined") return "";
-  return `${window.location.protocol}//${window.location.hostname}:8000`;
+  const { protocol, hostname, port, origin } = window.location;
+  return port === "3000" ? `${protocol}//${hostname}:8000` : origin;
 }
 const TEAMMATE_STORAGE_KEY = "imploa-factory:teammate";
 

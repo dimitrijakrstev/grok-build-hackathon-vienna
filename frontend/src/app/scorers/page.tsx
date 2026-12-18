@@ -100,7 +100,7 @@ export default function ScorersPage() {
                   <li key={r.id} className="flex items-start gap-4 px-5 py-4">
                     <ScoreRing scores={rs} size={40} />
                     <div className="min-w-0 flex-1">
-                      <Link href={`/runs/${r.id}`} className="block truncate text-base font-semibold hover:underline">
+                      <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className="block truncate text-base font-semibold hover:underline">
                         {r.title}
                       </Link>
                       {fails.length === 0 ? (
@@ -112,7 +112,7 @@ export default function ScorersPage() {
                               <span className="badge border-red/30 bg-red-bg text-red">Fail · {SCORERS[s.scorer].label}</span>
                               <span className="text-[15px] font-medium">{s.classification}</span>
                               {s.evidence[0] && (
-                                <Link href={`/runs/${r.id}#step-${s.evidence[0].event_id}`} className="rounded-md bg-hover px-2 py-0.5 font-mono text-[15px] text-ink-2 hover:bg-line">
+                                <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}#step-${s.evidence[0].event_id}`} className="rounded-md bg-hover px-2 py-0.5 font-mono text-[15px] text-ink-2 hover:bg-line">
                                   {s.evidence[0].excerpt}
                                 </Link>
                               )}
