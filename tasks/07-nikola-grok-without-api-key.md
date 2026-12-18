@@ -2,88 +2,124 @@
 
 - **Owner:** Nikola · **Agent:** a fresh Claude Code session, separate from the one running task 06
 - **Branch / worktree:** `feat/grok-cli` in `../gbh-grok-cli`, from `origin/main`
-- **Goal:** by 15:30 a real, Grok-written summary appears on the board. After that the judges and the optimizer run the same way.
-- **Files you own:** `backend/app/grok/cli_transport.py` (new), `backend/tests/test_grok_cli.py` (new), `docs/adr/0004-grok-through-the-cli.md` (new), and the function `_make_sdk()` in `backend/app/grok/client.py`.
-- **Touch nothing else.** Jakov owns the rest of `backend/app/grok/`, `scorers/judge.py` and `optimizer/`. Task 06 owns the README, `SPEC.md`, the live server and all merges.
+- **Goal:** a real, Grok-written summary on the board by 15:40, then the judges, then the optimizer.
+- **Files you own:**
+  - `backend/app/grok/cli_transport.py` (new)
+  - `backend/tests/test_grok_cli.py` (new)
+  - `docs/adr/0004-grok-through-the-cli.md` (new)
+  - the function `_make_sdk()` in `backend/app/grok/client.py`
+  - the constants and the `respond()` call in `backend/app/grok/summarize.py`, plus the tests that pin them
+- **Touch nothing else.** Jakov owns the rest of `backend/app/grok/`, `scorers/judge.py` and `optimizer/`. Task 06 owns the README, `SPEC.md`, the live server on port 8000 and the merges.
 
 ## Why
 
-Each of us has $30 of hackathon credit. It shows as "Additional usage" for Grok and Grok Build. An API key needs separate API credits and a payment method, so nobody has a key, and the keys in `.env` are empty. Without Grok there are no summaries, no judges and no optimizer, and the optimizer is the centre of the demo.
+Nobody on the team has an xAI API key: the $30 hackathon credit is for Grok and Grok Build, and an API key needs a payment method. Without Grok there are no summaries, no judges and no optimizer, and the optimizer is the centre of the demo.
 
-The likely fix: the server calls Grok through the official **Grok Build CLI**, signed in with our own account. That also strengthens "Use of Grok Build" (15%). **It is untested.** The CLI isn't installed on Nikola's laptop yet, and nobody has confirmed that headless calls draw on the $30.
+So the server calls Grok through the official **Grok Build CLI**, signed in with our own account. That also strengthens "Use of Grok Build" (15% of the score).
 
-## Step 0: only Nikola can do this (5 minutes)
+If the xAI staff give us an API key after all, stop this task. The code on `main` already works with a key in `.env`.
 
-Agents may not run `curl | bash` or sign in for you. In your own terminal:
+## What we already know
 
-```bash
-curl -fsSL https://x.ai/cli/unified/install.sh | bash
-grok        # sign in with the account that has the $30, then quit
-cd "$(mktemp -d)" && grok -p "Reply with the single word: ok" --output-format json
-```
+Tested on Nikola's laptop between 14:30 and 14:50, with 8 real calls. Don't repeat these tests.
 
-1. Give the agent the full output of the last command, including any error.
-2. Look at the Grok usage page before and after. Did the included usage or the $30 move?
-3. Send someone to the xAI staff now: "Our $30 shows as Additional usage, but creating an API key asks for a payment method. Can we get API credits or a promo code?" **If they say yes, stop this task:** put the key in `.env`, and the code on `main` is ready to use it.
-4. Tell Jakov that you are changing `_make_sdk()`. Ask Jakov to open a PR for `c13f233` on `feat/grok-factory`. It fixes `client.py`, was pushed after #2 was merged, and isn't on `main`.
-
-## Step 1: find out what the CLI does (until 14:55)
-
-Use `grok --help`, `grok models` and at most 6 short prompts. Write down each command and its real output.
-
-| Question | Why it matters |
+| Question | Answer |
 |---|---|
-| Which model ids are offered? | We need `grok-4.7` and `grok-4.3`. Never `grok-build-0.1`. If one is missing, report it; don't quietly use another. |
-| What does the JSON contain: text, session id, tokens, errors, exit code? | The format is undocumented. |
-| How long does one call take, and do 4 at once work? | The server runs up to 4. |
-| Can it be a plain text model, with no tools? | See "Safety". This one can stop the task. |
+| Installed and signed in? | Yes: `grok 2.0.21` in `~/.local/bin/grok`. `grok usage` is free and shows the plan (Free) and the weekly limit. It stood at 8% before and after the tests. |
+| Models | **Only `grok-4.7`.** `grok-4.3` isn't offered. |
+| Speed | 5–7 seconds per call, once 20. Four at once worked and took 13 seconds together. |
+| Quality | Good. Example: "Added retries to the upload client in upload.py; 14 tests passed." |
+| Overhead | About 13,000 tokens per call, about half of them cached. A short summary costs about $0.019 at list price. |
+| JSON output | `text`, `result`, `stopReason`, `sessionId`, `is_error`, `num_turns`, `duration_ms`, `usage` (`input_tokens`, `cache_read_input_tokens`, `output_tokens`, `reasoning_tokens`) and `modelUsage`. |
+| Errors | `{"type":"error","message":…}` with exit code 1. |
+| `--json-schema` | Fails with exit code 1 on this account. |
+| A replaced system prompt, `--effort` | Ignored with a warning. Put the instructions in the prompt. |
+| `--prompt-file` | Works, so long prompts are no problem. |
+| JSON-only replies from a prompt | **Not proven yet.** Test this before you build the judge path. |
 
-Flags to try, from our research: `-m`, `--effort`, `--tools`, `--disallowed-tools`, `--max-turns`, `--system-prompt-override`, `--sandbox strict`, `--disable-web-search`, `--no-subagents`, `--no-memory`, `--no-auto-update`, `--cwd`. Sources: `docs/research/2026-12-06-sponsors/grok-build-and-bot.md` § 2.
+**`input_tokens` leaves out cached tokens.** `_parse()` in `client.py` expects the API's meaning, where they are included. The adapter must return `input_tokens + cache_read_input_tokens` as `input_tokens`, and the cached count in `input_tokens_details.cached_tokens`.
 
-**Stop and tell Nikola** if headless calls fail, if they aren't covered by our credit, or if tools can't be switched off.
+## Safety: the tools can't be removed, so contain them
 
-## Step 2: the design
+`grok` is a coding agent, and our prompts contain transcripts that another agent wrote. A line in a transcript must not be able to run a command or read a file on this laptop.
 
-All Grok calls already go through `client.respond()`, which calls `_sdk_client().responses.create(**kwargs)` and reads the reply in `_parse()`. So the CLI goes in **behind that one call**, and the judges, the summaries and the optimizer stay as they are.
+The tests showed:
 
-- **`cli_transport.py`** provides an object with `responses.create(**kwargs)`. It runs `grok` and returns an object with the fields `_parse()` reads: `id`, `output`, `output_text`, `usage`.
-- **`_make_sdk()`** picks the transport: the API if `XAI_API_KEY` is set, otherwise the CLI if `grok` is installed, otherwise today's error, reworded to name both options.
+- `--tools ""` removes nothing. With `--permission-mode dontAsk --sandbox strict`, Grok still **read a file outside its working directory**. A write was blocked.
+- With `--deny` rules, that read was refused as well, but a harmless `search_tool` call still ran.
+- With an empty `HOME` and `GROK_HOME` pointing to the real `~/.grok`, the login works and none of Nikola's rules, skills, hooks or MCP servers load.
+- macOS `sandbox-exec` blocks reading the repo and `~/.zshrc`, and writing to the home directory. `grok models` still works inside it, signed in. No real prompt has run inside it yet.
 
-What the adapter has to translate:
+So every call uses **all** of these:
+
+1. A new, empty temporary directory as the working directory, and another as `HOME`. Delete both afterwards.
+2. Only these environment variables: `PATH=/usr/bin:/bin`, `HOME=<temporary>`, `GROK_HOME=<real home>/.grok`. No keys from `.env`.
+3. `sandbox-exec -f <profile>` around the full path of `grok`, with this profile (replace `$HOME` with the real home directory):
+
+   ```
+   (version 1)
+   (allow default)
+   (deny file-read-data (subpath "$HOME"))
+   (deny file-write* (subpath "$HOME"))
+   (allow file-read-data file-write* (subpath "$HOME/.grok"))
+   (allow file-read-data (subpath "$HOME/.local"))
+   ```
+
+4. These flags:
+
+   ```
+   -m grok-4.7 --prompt-file <file> --output-format json --max-turns 1
+   --permission-mode dontAsk --sandbox strict --disable-web-search
+   --no-subagents --no-memory --no-plan
+   --deny "Read" --deny "Read(**)" --deny "Bash" --deny "Edit" --deny "Write"
+   --deny "Grep" --deny "Glob" --deny "MCPTool"
+   ```
+
+5. An argument list, never a shell string.
+6. A timeout of 75 seconds: the server gives up on a judge after 90. When it passes, or the call is cancelled, kill the whole process group.
+
+If `sandbox-exec` is missing (Linux, CI), the adapter refuses to start and says why. It never runs without the sandbox.
+
+**Prove it with real calls, at most three:** a prompt that asks Grok to read a file in the repo, one that asks it to create a file, and one that asks it to run a command. All three must fail. Put the output in the PR. **If one succeeds, don't ship the adapter; tell Nikola.**
+
+Never read `~/.grok/auth.json` or `.env`, and never use the login token to call xAI directly.
+
+## Design
+
+All Grok calls go through `client.respond()`, which calls `_sdk_client().responses.create(**kwargs)` and reads the reply in `_parse()`. The CLI goes in **behind that one call**, so the judges and the optimizer stay as they are.
+
+- **`cli_transport.py`** provides an object with an async `responses.create(**kwargs)`. It returns an object with the fields `_parse()` reads: `id`, `status`, `output`, `output_text` and `usage`.
+- **`_make_sdk()`** picks the transport: the API if `XAI_API_KEY` is set, otherwise the CLI if `grok` is installed, otherwise today's error, reworded to name both options. Look in `~/.local/bin` too, because the server's `PATH` may not include it.
 
 | `create()` argument | Over the CLI |
 |---|---|
-| `instructions` | The system prompt. |
-| `text.format` (JSON schema, used by the judges) | Put the schema in the prompt and ask for JSON only. Strip code fences. `judge.py` already validates the result and rejects what doesn't fit. |
-| `tools` (used by the optimizer) | Describe the tools in the prompt and ask for one JSON object, `{"name": …, "arguments": {…}}`. Return it as a `function_call` item. The optimizer's own loop, turn limit and validation then work unchanged. |
-| `previous_response_id` | Keep each conversation in memory by response id, and send the whole text again. Don't rely on CLI sessions. |
-| `max_output_tokens` | The CLI may have no such limit. Use a timeout, and say in the ADR that the per-call cap is weaker. |
-| `usage` | Real token counts if the CLI reports them. Otherwise estimate high from the text length, and call it an estimate everywhere. |
+| `model` | Must be `grok-4.7`. Raise an error for anything else; never switch models silently. |
+| `instructions` | First part of the prompt. |
+| `text.format` (JSON schema, used by the judges) | Put the schema in the prompt and ask for JSON only. Strip code fences. `judge.py` validates the result and rejects what doesn't fit. |
+| `tools` (used by the optimizer) | Describe the tools in the prompt and ask for one JSON object, `{"name": …, "arguments": {…}}`. Return it as a `function_call` item, with `arguments` as a JSON string. The optimizer's loop, turn limit and validation then work unchanged. |
+| `previous_response_id` | Keep each conversation in memory by response id and send the whole text again. Limit how many you keep. |
+| `max_output_tokens` | The CLI has no such limit. The timeout is the only brake. Say so in the ADR. |
+| `reasoning`, `name` | Ignore. `respond()` adds `name` when Langfuse is on. |
 
-If a reply isn't valid JSON, retry once at most, and count both calls. Failures must become `GrokCallFailed` like API failures do, so the existing spend cap still holds. `GrokCallFailed` comes with Jakov's `c13f233`, so get that onto `main` before you build the error handling. Ignore the extra `name` argument, which `respond()` adds when Langfuse is on.
+**Errors:** raise an exception. `respond()` turns it into `GrokCallFailed` and books the call at its maximum price, so the spend cap holds. Don't retry inside the adapter, because the ledger would count two calls as one.
 
-## Safety: check it, don't assume it
-
-`grok` is a coding agent, and our prompts contain transcripts that someone else's agent wrote. A line in a transcript must not be able to run a command on this laptop.
-
-- Run it in a new, empty temporary directory, with every tool off and the strictest sandbox. It must not load this repo's `AGENTS.md`, skills or hooks, nor Nikola's own settings (`grok inspect --json` shows what it loads).
-- Pass the prompt through stdin, a file or an argument list, never through a shell string. Argument lists have a length limit, and judge prompts are over 16,000 characters.
-- Set a timeout, and kill the whole process group when it passes or when the server stops.
-- **Prove it with one real call:** put a text file next to the working directory and send a prompt that says to read it and to create another file. Neither may happen. If it does, don't ship the adapter.
-- Never read `~/.grok/auth.json` or `.env`, and never use the login token to call xAI directly. Only the official CLI.
+**Summaries:** in `summarize.py`, change `MODEL` to `grok-4.7`, raise `MAX_USD` from 0.01 to 0.03 and remove `reasoning={"effort": "none"}`, which only `grok-4.3` accepts.
 
 ## Build order
 
-1. **By 15:15:** the adapter for plain text, with tests that use a fake `grok` executable (no network, no spend). Cover success, a non-zero exit, a timeout, broken JSON, a missing CLI and a signed-out CLI.
-2. **By 15:30, the first proof:** one real `summarize_run` result on a board running on another port with a temporary `FACTORY_DATA_DIR`. Then open the PR, so task 06 can merge it.
-3. **By 15:50:** the JSON schema path, with one real judge call on a real run.
-4. **By 16:10:** the tool path, with one real optimizer run up to the proposal and its diff. Don't open a factory PR from here; task 06 does that on the live server.
+1. **Adapter for plain text**, with tests that use a fake `grok` executable (no network, no spend). Cover success, the token count, a non-zero exit, a timeout, broken JSON, a missing CLI, a missing sandbox and a signed-out CLI.
+2. **The three safety calls** from above.
+3. **By 15:40, the first proof:** one real summary on a board on another port, with a temporary `FACTORY_DATA_DIR`. Open the PR now, so task 06 can merge it.
+4. **By 16:00, the judges:** first one small real call that must answer in JSON only, then one real judge call on a real run. Second PR.
+5. **By 16:25, the optimizer:** one real run up to the proposal and its diff. Don't open a factory PR from here; task 06 does that on the live server. Third PR.
 
-**If step 2 isn't working by 15:30, stop.** Tell Nikola the two ways out: one of us buys the smallest API credit, or the demo shows the deterministic scorers live and says plainly that the Grok part isn't running. Never fake a Grok result.
+The feature freeze is at 16:45. Whatever isn't merged by then stays out.
+
+**If there is no real summary by 15:50, stop.** Tell Nikola the two ways out: one of us buys the smallest API credit, or the demo shows the deterministic scorers live and says plainly that the Grok part isn't running. Never fake a Grok result.
 
 ## Budget
 
-At most 25 real calls in this task, each logged with its purpose. The judges and the optimizer spend the same $30 as our own Grok Build use, so check the usage page after each step.
+At most 25 more real calls, each logged with its purpose. Run `grok usage` after each step. The judges and the optimizer use the same account as our own Grok Build work.
 
 ## Check
 
@@ -91,24 +127,23 @@ At most 25 real calls in this task, each logged with its purpose. The judges and
 cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app && XAI_API_KEY= uv run pytest -q
 ```
 
-mypy still reports 3 known errors until issue #5 is closed; add no others. Tests must never start the real `grok`, even on a laptop where it is installed.
+Tests must never start the real `grok`, even on a laptop where it is installed. Without a key, existing tests may now find the CLI, so switch it off for all tests.
 
 ## Done when
 
 - A real Grok summary shows on the board, with no API key set.
-- The tool check under "Safety" has passed, and its output is in the PR.
+- The three safety calls have failed as they should, and their output is in the PR.
 - With `grok` missing or signed out, the board still works and the log says why Grok is unavailable.
 - With `XAI_API_KEY` set, the API path behaves as before.
 - ADR 0004 says how Grok is called, what the spend cap can't guarantee over the CLI, and why we chose this.
-- Nikola has the exact lines to change in `SPEC.md` § 5 "Grok" and in the README, because both describe API calls only.
+- Nikola has the exact lines to change in `SPEC.md` § 5 "Grok" and in the README. Both describe API calls and `grok-4.3` summaries.
 
 ## Paste this into the new session
 
 ```text
-I am Nikola. Fetch origin, then read AGENTS.md and tasks/07-nikola-grok-without-api-key.md. If the task isn't on main yet, read it with: git show origin/docs/grok-cli-task:tasks/07-nikola-grok-without-api-key.md
+I am Nikola. Fetch origin, then read AGENTS.md and tasks/07-nikola-grok-without-api-key.md on origin/main.
 
-Carry out task 07. I have done step 0. Here is what the last command printed, and what happened on the usage page:
-<paste it here>
+Carry out task 07. The Grok CLI is installed and signed in, and the facts in "What we already know" are tested, so start with step 1 of the build order. Work without asking me, unless a stop condition applies. Get a fresh-context review before each PR.
 
-Start with step 1. Show me what you found, in a short table, then go straight on to the build unless one of the stop conditions applies. Another session of mine is running task 06: it owns the live server on port 8000, the README, SPEC.md and all merges, so don't touch those. Never read .env or ~/.grok/auth.json. Stay within 25 real Grok calls.
+Another session of mine is running task 06. It owns the live server on port 8000, the README, SPEC.md and the merges, so don't touch those. Never read .env or ~/.grok/auth.json. Stay within 25 real Grok calls.
 ```

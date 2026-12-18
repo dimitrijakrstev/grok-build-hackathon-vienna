@@ -6,11 +6,11 @@
 - **Files you own:** `README.md`, `SPEC.md`, `HANDOFF*.md`, `tasks/`, `docs/deliverables/`, `data/replay/`, `backend/app/schemas.py`, `docs/adr/0001-stack-and-topology.md`, and `.github/workflows/ci.yml` only for the UI path.
 - **Leave alone:** `backend/app/{main,state,ws,replay,factory_git}.py` and `backend/app/routes/`. Dime's Astra agent (task 05) owns them until the freeze. For a demo blocker there, tell Dime, check that no open PR touches the file, then fix it in a small PR.
 
-## State at 14:15
+## State at 15:05
 
-- **`main` (`e889342`)** has the server (#3), the Grok layer and `factory/` (#2). 208 tests pass.
-- **The server runs from the main checkout** on port 8000, without `.env`, so there are no Grok calls yet. Log: `logs/server.log`.
-- **Still missing:** the bridge with the deterministic scorers (Dime), and a UI connected to the server (Taskov).
+- **Done:** the UI decision (`frontend/`, #31), the bridge (#32), the LAN check from Dime's laptop, the runbook (#23).
+- **Continue at** "Then, in this order", step 2 (thin path on two laptops), then step 3 (backfill). Step 4 needs Grok from task 07.
+- **Live state and limits:** `HANDOFF.md`. Step 3 of the next section is settled; skip it.
 
 ## Only a human can do these, first
 
