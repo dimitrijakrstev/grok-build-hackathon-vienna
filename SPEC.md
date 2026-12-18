@@ -2,6 +2,10 @@
 
 Locked by `/grill-me` (rounds 1 to 5, Q1 to Q30) at 13:30 on Fri 18 Dec 2026. This file wins over everything in `docs/context/`, which is background only. Change it only through a PR that says which decision moved and why.
 
+> [!NOTE]
+> **Post-lock ADR updates:** Per [ADR 0004](docs/adr/0004-grok-through-the-cli.md), when `XAI_API_KEY` is unset the backend calls `grok-4.7` (including run summaries) through the sandboxed Grok Build CLI (`backend/app/grok/cli_transport.py`).
+> The demo runs as a single-process `:8000` server (`scripts/start.sh`) serving the static frontend build, API, and WebSocket from one origin.
+
 ## 1. One line
 
 A shared web board where a dev team sees every teammate's coding agent live, answers an agent's question with one click from any laptop, pins sticky notes for the developer exactly where they apply, and lets Grok find the team's recurring agent failures and fix them with a real PR to the factory definition.
