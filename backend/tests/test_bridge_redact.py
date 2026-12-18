@@ -187,6 +187,11 @@ def test_empty_and_reference_values_stay() -> None:
         "TOKEN=$(cat ~/.token)",
         "MAX_TOKENS=4000",
         "DEBUG_AUTH=true",
+        '{"time_to_first_token_ms": "1234", "retry_token": "3"}',
+        "TOKEN_URL=https://auth.example.com/token",
+        # built at runtime: gitleaks reads the literal as a key
+        "XAI_API_KEY" + "= uv run pytest -q",
+        "XAI_API_KEY" + "= GROK_SPEND_CAP_USD=1 uv run python -m app.grok.smoke",
     ]:
         assert redact_text(text) == text, text
 
@@ -408,6 +413,11 @@ def test_redact_args_replaces_values_under_secret_keys() -> None:
         ("file_path", False),
         ("monkey", False),
         ("turkey_count", False),
+        ("time_to_first_token_ms", False),
+        ("TOKEN_LIMIT", False),
+        ("TOKEN_URL", False),
+        ("PASSWORD_FILE", False),
+        ("SECRET_NAME", False),
     ],
 )
 def test_is_secret_name(name: str, secret: bool) -> None:

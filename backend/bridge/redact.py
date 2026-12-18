@@ -16,9 +16,10 @@ Rules, applied in order (each is one linear-time regex pass; no nested quantifie
 
 What counts as a value in rule 4 is deliberately narrow, so code stays readable:
 
-- Kept: empty values, `$VAR` / `${VAR}` / `$(cmd)` references, numbers, `true`/`false`/`null`/`None`,
-  code such as `os.environ["X"]`, `os.getenv(...)`, `process.env.X`, `f"..."`, any value followed
-  by `(` or `[`, and multi-word YAML values (type annotations like `api_key: str | None = None`).
+- Kept: empty values (including shell `NAME= cmd`, which runs cmd with NAME empty), `$VAR` /
+  `${VAR}` / `$(cmd)` references, numbers, `true`/`false`/`null`/`None`, code such as
+  `os.environ["X"]`, `os.getenv(...)`, `process.env.X`, `f"..."`, any value followed by `(` or `[`,
+  and multi-word YAML values (type annotations like `api_key: str | None = None`).
 - Kept when the name has lowercase letters (code or kwargs, not an env var): a bare identifier
   without digits, e.g. `Client(api_key=api_key)`, `api_key: str`.
 - Redacted: everything else under a secret name, e.g. `GITHUB_TOKEN=abc`, `password: hunter2`,
@@ -58,6 +59,33 @@ _ANY_PART = frozenset(
     }
 )
 _LAST_PART = frozenset({"KEY", "PASS", "PAT", "DSN"})
+# A name ending in one of these describes a secret (its size, place or kind) but does not hold one.
+_NOT_A_VALUE = frozenset(
+    {
+        "MS",
+        "SECONDS",
+        "COUNT",
+        "LIMIT",
+        "MAX",
+        "MIN",
+        "SIZE",
+        "LEN",
+        "LENGTH",
+        "TTL",
+        "URL",
+        "URI",
+        "ENDPOINT",
+        "PATH",
+        "FILE",
+        "DIR",
+        "NAME",
+        "TYPE",
+        "MODE",
+        "HEADER",
+        "PREFIX",
+        "ENABLED",
+    }
+)
 _CAMEL = re.compile(r"([a-z0-9])([A-Z])")
 _SPLIT = re.compile(r"[^A-Za-z0-9]+")
 
@@ -68,9 +96,13 @@ def is_secret_name(name: str) -> bool:
     Splits on `_`, `-`, `.` and camelCase. Any part in TOKEN, SECRET, PASSWORD, PASSWD, PASSPHRASE,
     CREDENTIAL(S), APIKEY, AUTH, AUTHORIZATION, COOKIE makes it secret; KEY, PASS, PAT and DSN count
     only as the last of two or more parts (`XAI_API_KEY`, `apiKey`, but not `KEY_BINDINGS` or `key`).
+    A name ending in a measure or locator (`_MS`, `_COUNT`, `_LIMIT`, `_URL`, `_PATH`, `_FILE`, `_NAME`,
+    `_TYPE`, ...) is not secret: `time_to_first_token_ms`, `TOKEN_URL`, `PASSWORD_FILE`.
     """
     parts = [p.upper() for p in _SPLIT.split(_CAMEL.sub(r"\1_\2", name)) if p]
     if not parts:
+        return False
+    if parts[-1] in _NOT_A_VALUE:
         return False
     if any(p in _ANY_PART for p in parts):
         return True
@@ -104,7 +136,9 @@ def _keep_unquoted(name: str, value: str, follow: str) -> bool:
 
 
 def _keep_quoted(value: str) -> bool:
-    return not value or value.startswith("$") or _ALREADY in value
+    return (
+        not value or value.startswith("$") or _ALREADY in value or _LITERAL_KEEP.fullmatch(value) is not None
+    )
 
 
 # --- rules ------------------------------------------------------------------------------------
@@ -176,8 +210,10 @@ def _cli_flag(m: re.Match[str]) -> str:
 
 
 def _assign(m: re.Match[str]) -> str:
-    name, val = m.group("name"), m.group("val")
+    name, val, eq = m.group("name"), m.group("val"), m.group("eq")
     if not is_secret_name(name):
+        return m.group(0)
+    if eq[:1] == "=" and eq != "=":  # shell `NAME= cmd` sets NAME to empty for cmd
         return m.group(0)
     if val[:1] in "\"'":
         if _keep_quoted(val[1:-1]):
