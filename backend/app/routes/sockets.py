@@ -19,9 +19,12 @@ async def board(socket: WebSocket, server: Server, teammate: str | None = None) 
     """Sends the snapshot, then every upsert. Anything the browser sends is a heartbeat."""
     await socket.accept()
     store = server.store
+    teammate = teammate or None
     if teammate is not None and teammate not in store.teammates:
         await socket.close(status.WS_1008_POLICY_VIOLATION, f"no teammate {teammate[:64]!r}")
         return
+    if store.mode == "replay":
+        teammate = None  # presence comes from the recording
     if teammate is not None:
         store.connected(teammate)
     # No await between these two lines, so the browser misses no change and sees none twice.

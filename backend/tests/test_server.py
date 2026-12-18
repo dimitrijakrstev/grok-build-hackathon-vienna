@@ -14,6 +14,8 @@ from app.factory_git import FactoryGitError
 from app.main import Settings, create_app
 from app.routes.jobs import Collaborators
 from app.schemas import BridgeCommand, Cluster, Evidence, Proposal, ScoreResult, Snapshot
+from app.state import Store
+from app.ws import BridgeLinks
 
 NOW = datetime(2026, 12, 18, 13, 30, tzinfo=UTC).isoformat()
 
@@ -499,3 +501,179 @@ def test_a_recorded_session_replays_badged_and_view_only(tmp_path: Path):
 def test_openapi_describes_the_socket_messages(client: TestClient):
     schemas = ok(client.get("/openapi.json"))["components"]["schemas"]
     assert {"WsMessage", "BridgeCommand", "Snapshot", "RunEvent", "FactoryFiles"} <= schemas.keys()
+
+
+# --- regressions found in review ---
+
+
+def statuses(client: TestClient, run_id: str = "r1") -> tuple[str, str]:
+    state = snapshot(client)
+    run = next(run for run in state.runs if run.id == run_id)
+    return run.status, next(task.status for task in state.tasks if task.id == run.task_id)
+
+
+def post_events(client: TestClient, *events: dict, run_id: str = "r1") -> None:
+    ok(client.post(f"/api/runs/{run_id}/events", json=list(events)))
+
+
+def test_a_follow_up_resumes_a_finished_run_without_waiting_for_the_bridge_to_echo_it(tmp_path: Path):
+    grok = FakeGrok()
+    with server(tmp_path, grok.collaborators()) as client:
+        ok(client.post("/api/runs", json=run_body()))
+        with client.websocket_connect("/ws/bridge/r1") as bridge:
+            post_events(client, event_body(1, "done"))
+            ok(client.post("/api/runs/r1/follow_up", json={"text": "more", "by": "taskov"}))
+            assert bridge.receive_json()["text"] == "more"
+            assert statuses(client) == ("running", "in_progress")
+            time.sleep(0.1)
+            assert grok.scored == []  # the first `done` was not the end
+            later = datetime(2026, 12, 18, 14, 0, tzinfo=UTC)
+            post_events(client, event_body(2, "assistant"), event_body(3, "done", ts=later.isoformat()))
+            assert statuses(client) == ("done", "done")
+            assert snapshot(client).runs[0].ended_at == later
+
+
+def test_a_follow_up_settles_the_open_question(client: TestClient):
+    ask(client)
+    ok(client.post("/api/runs/r1/follow_up", json={"text": "use 8000", "by": "taskov"}))
+    question = snapshot(client).questions[0]
+    assert (question.answer, question.answered_by) == ("use 8000", "taskov")
+    post_events(client, event_body(2, "assistant"), event_body(3, "done"))
+    assert statuses(client) == ("done", "done")
+
+
+def test_a_finished_run_whose_bridge_is_gone_takes_no_follow_up(client: TestClient):
+    ok(client.post("/api/runs", json=run_body()))
+    post_events(client, event_body(1, "done"))
+    response = client.post("/api/runs/r1/follow_up", json={"text": "more", "by": "taskov"})
+    assert response.status_code == 409
+    assert statuses(client) == ("done", "done")
+
+
+def test_agent_activity_after_done_means_it_is_running_again(client: TestClient):
+    ok(client.post("/api/runs", json=run_body()))
+    post_events(client, event_body(1, "done"), event_body(2, "tool_call", tool="Bash"))
+    assert statuses(client) == ("running", "in_progress")
+
+
+def test_a_slow_first_summary_never_replaces_the_final_one(tmp_path: Path):
+    started: list[int] = []
+
+    async def summarize(run, events) -> str:
+        started.append(len(events))
+        await asyncio.sleep(0.15 if len(events) == 1 else 0)
+        return f"{len(events)} steps"
+
+    with server(tmp_path, FakeGrok().collaborators(summarize_run=summarize)) as client:
+        ok(client.post("/api/runs", json=run_body()))
+        post_events(client, event_body(0, "prompt"))
+        eventually(lambda: started == [1])
+        post_events(client, event_body(1, "done"))
+        eventually(lambda: started == [1, 2])
+        time.sleep(0.2)
+        assert snapshot(client).runs[0].summary == "2 steps"
+
+
+async def test_a_reconnecting_bridge_never_receives_a_command_twice():
+    sent: list[str] = []
+    release = asyncio.Event()
+
+    class Socket:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        async def send_text(self, text: str) -> None:
+            await release.wait()
+            sent.append(self.name)
+
+    store = Store(lambda message: None)
+    links = BridgeLinks(store)
+    store.pending_commands["r1"].append(BridgeCommand(type="answer", text="8000"))
+    old = asyncio.create_task(links.pump("r1", Socket("old")))  # type: ignore[arg-type]
+    await asyncio.sleep(0)
+    new = asyncio.create_task(links.pump("r1", Socket("new")))  # type: ignore[arg-type]
+    await asyncio.sleep(0.01)
+    release.set()
+    await asyncio.sleep(0.01)
+    assert (sent, old.done(), new.done()) == (["old"], True, False)
+    new.cancel()
+
+
+def test_retrying_an_answered_question_after_a_crash_leaves_the_run_running(tmp_path: Path):
+    question = event_body(1, "question", text="Which port?")
+    with server(tmp_path) as client:
+        question_id = ask(client)
+    (tmp_path / "events.jsonl").unlink()  # crashed after saving the state, before the events
+    with server(tmp_path) as client:
+        ok(client.post(f"/api/questions/{question_id}/answer", json={"answer": "8000", "by": "nikola"}))
+        post_events(client, question)
+        assert statuses(client) == ("running", "in_progress")
+
+
+@pytest.mark.parametrize(("kind", "kept"), [("error", "failed"), ("question", "needs_input")])
+def test_reposting_a_run_as_done_does_not_hide_a_failure_or_a_question(client: TestClient, kind, kept):
+    ok(client.post("/api/runs", json=run_body()))
+    post_events(client, event_body(1, kind))
+    ok(client.post("/api/runs", json=run_body(status="done")))
+    assert statuses(client)[0] == kept
+
+
+def test_a_run_reposted_as_done_is_scored(tmp_path: Path):
+    grok = FakeGrok()
+    with server(tmp_path, grok.collaborators()) as client:
+        ok(client.post("/api/runs", json=run_body()))
+        ok(client.post("/api/runs", json=run_body(status="done", ended_at=NOW)))
+        ok(client.post("/api/runs", json=run_body(status="done", ended_at=NOW)))
+        eventually(lambda: bool(snapshot(client).scores))
+        assert (grok.scored, statuses(client)) == (["r1"], ("done", "done"))
+
+
+def test_moving_and_unlinking_a_run_leaves_no_stale_links(client: TestClient):
+    first, second = (ok(client.post("/api/tasks", json={"title": title}))["id"] for title in "ab")
+    ok(client.post("/api/runs", json=run_body(task_id=first)))
+    ok(client.patch(f"/api/tasks/{second}", json={"run_id": "r1"}))
+    state = snapshot(client)
+    assert {task.id: task.run_id for task in state.tasks} == {first: None, second: "r1"}
+    assert state.runs[0].task_id == second
+    ok(client.patch(f"/api/tasks/{second}", json={"run_id": None}))
+    state = snapshot(client)
+    assert ([task.run_id for task in state.tasks], state.runs[0].task_id) == ([None, None], None)
+
+
+def test_late_events_do_not_reopen_what_came_after_them(client: TestClient):
+    ok(client.post("/api/runs", json=run_body()))
+    post_events(client, event_body(2, "answer", text="8000"), event_body(3, "done"))
+    post_events(client, event_body(0, "prompt"), event_body(1, "question", text="Port?"))
+    assert (statuses(client), snapshot(client).questions) == (("done", "done"), [])
+
+
+def test_a_question_that_arrives_after_the_end_of_its_turn_is_still_asked(client: TestClient):
+    ok(client.post("/api/runs", json=run_body()))
+    post_events(client, event_body(2, "done"))
+    post_events(client, event_body(1, "question", text="Port?"))
+    assert statuses(client) == ("needs_input", "needs_input")
+
+
+def test_replay_shows_only_the_recorded_presence(tmp_path: Path):
+    recording = tmp_path / "demo.jsonl"
+    with TestClient(create_app(Settings(data_dir=tmp_path, record_file=recording))):
+        pass
+    with (
+        TestClient(create_app(Settings(replay_file=recording))) as client,
+        client.websocket_connect("/ws?teammate=dime") as browser,
+    ):
+        assert not any(mate["online"] for mate in browser.receive_json()["data"]["teammates"])
+
+
+def test_a_browser_that_has_not_picked_a_teammate_can_watch(client: TestClient):
+    with client.websocket_connect("/ws?teammate=") as browser:
+        assert browser.receive_json()["type"] == "snapshot"
+
+
+def test_a_broken_spend_ledger_does_not_stop_the_server(tmp_path: Path):
+    def broken() -> float:
+        raise ValueError("corrupt spend.json")
+
+    with server(tmp_path, FakeGrok().collaborators(current_spend_usd=broken)) as client:
+        failing_board(client)
+        assert len(snapshot(client).scores) == 1

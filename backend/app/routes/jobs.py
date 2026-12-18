@@ -31,7 +31,7 @@ class Unavailable(Exception):
 
 
 class UpstreamFailed(Exception):
-    """GitHub or Grok failed; the message says how (502)."""
+    """A scorer failed; the message says how (502)."""
 
 
 @dataclass(frozen=True)
@@ -85,25 +85,38 @@ class Jobs:
         self._tasks: set[asyncio.Task[None]] = set()
         self._settling: dict[str, asyncio.Task[None]] = {}
         self._score_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._summary_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._grok_slots = asyncio.Semaphore(4)  # a backfill finishes dozens of runs at once
         self._optimizing = False
         self._applying: set[str] = set()
         self._refresh_spend()
 
     def on_events(self, run_id: str, accepted: list[RunEvent]) -> None:
-        """React to newly ingested events. Duplicates never get here, so retries cost nothing."""
+        """React to newly ingested events. A retry that added nothing costs nothing."""
+        if not accepted:
+            return
         run = self._store.run(run_id)
         kinds = {event.kind for event in accepted}
         if run.mode is RunMode.BACKFILL:
-            if accepted:
-                self._settle(run_id)
+            self._settle(run_id)
             return
         if run.status is not RunStatus.DONE:
-            self._cancel_settling(run_id)  # a follow-up arrived right after `done`
+            self.resumed(run_id)
         elif EventKind.DONE in kinds or run_id in self._settling:
             self._settle(run_id)
         if EventKind.PROMPT in kinds and run.summary is None and run_id not in self._settling:
             self._spawn(self._summarize(run_id))
+
+    def on_registered(self, before: Run | None, run: Run) -> None:
+        """A bridge may finish its run by re-posting it instead of sending a `done` event."""
+        finished = run.status is RunStatus.DONE and (before is None or before.status is not RunStatus.DONE)
+        if run.mode is RunMode.LIVE_BRIDGE and finished:
+            self._settle(run.id)
+
+    def resumed(self, run_id: str) -> None:
+        """The run goes on after its `done`, so don't summarise and score it yet."""
+        if (waiting := self._settling.pop(run_id, None)) is not None:
+            waiting.cancel()
 
     async def score(self, run_id: str) -> list[ScoreResult]:
         self._store.run(run_id)
@@ -156,8 +169,6 @@ class Jobs:
         self._applying.add(proposal_id)
         try:
             return self._store.put_proposal(await asyncio.to_thread(self._with.merge_pr, proposal))
-        except factory_git.FactoryGitError as error:
-            raise UpstreamFailed(str(error)) from error
         finally:
             self._applying.discard(proposal_id)
 
@@ -196,12 +207,8 @@ class Jobs:
 
     def _settle(self, run_id: str) -> None:
         """Finish the run once its events stop arriving; a new event restarts the wait."""
-        self._cancel_settling(run_id)
+        self.resumed(run_id)
         self._settling[run_id] = self._spawn(self._finish(run_id))
-
-    def _cancel_settling(self, run_id: str) -> None:
-        if (waiting := self._settling.pop(run_id, None)) is not None:
-            waiting.cancel()
 
     async def _finish(self, run_id: str) -> None:
         await asyncio.sleep(self._settle_s)
@@ -218,7 +225,8 @@ class Jobs:
     async def _summarize(self, run_id: str) -> None:
         if self._with.summarize_run is None:
             return
-        async with self._grok_slots:
+        # One at a time per run, so a slow first summary can't replace the final one.
+        async with self._summary_locks[run_id], self._grok_slots:
             run, events = self._store.run(run_id), self._store.events(run_id)
             try:
                 summary = await asyncio.wait_for(self._with.summarize_run(run, events), JOB_TIMEOUT_S)
@@ -229,8 +237,12 @@ class Jobs:
                 self._refresh_spend()
 
     def _refresh_spend(self) -> None:
-        if self._with.current_spend_usd is not None:
+        if self._with.current_spend_usd is None:
+            return
+        try:
             self._store.set_spend(self._with.current_spend_usd())
+        except Exception:
+            log.exception("reading the Grok spend failed")
 
     def _spawn(self, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = asyncio.create_task(work)

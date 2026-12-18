@@ -12,7 +12,10 @@ router = APIRouter(prefix="/api/runs", tags=["runs"])
 
 @router.post("", dependencies=[ChangesState])
 async def register_run(run: Run, server: Server) -> Run:
-    return server.store.register_run(run)
+    before = server.store.runs.get(run.id)
+    saved = server.store.register_run(run)
+    server.jobs.on_registered(before, saved)
+    return saved
 
 
 @router.get("/{run_id}/events")
@@ -30,7 +33,9 @@ async def add_events(run_id: str, events: list[RunEvent], server: Server) -> Eve
 
 @router.post("/{run_id}/follow_up", dependencies=[ChangesState])
 async def follow_up(run_id: str, body: FollowUpRequest, server: Server) -> BridgeCommand:
-    command = server.store.follow_up(run_id, body)
+    connected = server.bridges.connected(run_id)
+    command = server.store.follow_up(run_id, body, bridge_connected=connected)
+    server.jobs.resumed(run_id)
     server.bridges.wake(run_id)
     return command
 

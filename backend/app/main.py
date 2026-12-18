@@ -22,6 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.factory_git import FactoryGitError
 from app.replay import Recorder, load_recording, play
 from app.routes import board, improve, runs, sockets
 from app.routes.deps import Services
@@ -37,6 +38,7 @@ STATUS_FOR_ERROR: dict[type[Exception], int] = {
     Conflict: 409,
     Invalid: 422,
     UpstreamFailed: 502,
+    FactoryGitError: 502,
     Unavailable: 503,
 }
 

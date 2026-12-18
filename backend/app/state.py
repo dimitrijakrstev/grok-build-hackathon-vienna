@@ -75,6 +75,7 @@ TASK_STATUS_FOR_RUN = {
     RunStatus.FAILED: TaskStatus.IN_PROGRESS,
 }
 
+HUMAN_KINDS = {EventKind.PROMPT, EventKind.ANSWER, EventKind.FOLLOW_UP}
 STEERABLE_HARNESSES = {Harness.CLAUDE_CODE, Harness.CODEX}
 
 
@@ -205,13 +206,24 @@ class Store:
             raise Invalid("status can't be null")
         if changes.get("assignee_id") is not None:
             _get(self.teammates, changes["assignee_id"], "teammate")
-        if changes.get("run_id") is not None:
-            run = self.run(changes["run_id"])
-            self._put(self.runs, "run", run.model_copy(update={"task_id": task_id}))
+        if "run_id" in changes and changes["run_id"] != task.run_id:
+            self._relink(task, changes["run_id"])
         task = task.model_copy(update={**changes, "updated_at": now()})
         self._put(self.tasks, "task", task)
         self._save()
         return task
+
+    def _relink(self, task: Task, run_id: str | None) -> None:
+        """Point `run_id` at `task`, and clear both links this replaces."""
+        run = None if run_id is None else self.run(run_id)
+        if (old_run := self.runs.get(task.run_id or "")) is not None and old_run.task_id == task.id:
+            self._put(self.runs, "run", old_run.model_copy(update={"task_id": None}))
+        if run is None:
+            return
+        if (old_task := self.tasks.get(run.task_id or "")) is not None and old_task.run_id == run.id:
+            update = {"run_id": None, "updated_at": now()}
+            self._put(self.tasks, "task", old_task.model_copy(update=update))
+        self._put(self.runs, "run", run.model_copy(update={"task_id": task.id}))
 
     # --- runs and events ---
 
@@ -225,8 +237,9 @@ class Store:
 
         existing = self.runs.get(run.id)
         if existing is not None:
-            # A bridge that re-posts its run (new token counts) doesn't know about open questions.
-            stale_status = run.mode is RunMode.LIVE_BRIDGE and run.status is RunStatus.RUNNING
+            # A bridge may re-post its run with new token counts. It can finish a running run
+            # that way, but it can't hide a failure or an open question that its events reported.
+            stale_status = run.mode is RunMode.LIVE_BRIDGE and existing.status is not RunStatus.RUNNING
             run = run.model_copy(
                 update={
                     "summary": run.summary or existing.summary,
@@ -254,6 +267,7 @@ class Store:
         if any(event.run_id != run_id for event in events):
             raise Invalid(f"every event must have run_id {run_id}")
         known = self._events[run_id]
+        seen_before = list(known.values())
         accepted: list[RunEvent] = []
         for event in sorted(events, key=lambda event: event.seq):
             if event.seq not in known:
@@ -263,7 +277,7 @@ class Store:
             return []
         for event in accepted:
             self._emit("event", event)
-            self._apply_event(event)
+            self._apply_event(event, later=[old for old in seen_before if old.seq > event.seq])
         run = self.run(run_id)
         cost = max(run.cost_usd, self._event_cost(run_id))
         if cost != run.cost_usd:
@@ -274,11 +288,17 @@ class Store:
         self._append_events(accepted)
         return accepted
 
-    def follow_up(self, run_id: str, body: FollowUpRequest) -> BridgeCommand:
+    def follow_up(self, run_id: str, body: FollowUpRequest, *, bridge_connected: bool) -> BridgeCommand:
         run = self.run(run_id)
         _get(self.teammates, body.by, "teammate")
         if not run.steerable:
             raise Conflict("this run is view only")
+        if run.status in {RunStatus.DONE, RunStatus.FAILED} and not bridge_connected:
+            raise Conflict("this run has ended and its bridge is no longer connected")
+        # Resume now instead of when the bridge reports it: the CLIs don't echo human messages.
+        for question in self._open_questions(run_id):
+            self._close_question(question, body.text, by=body.by, at=now())
+        self._set_run_status(run_id, RunStatus.RUNNING)
         command = BridgeCommand(type="follow_up", text=body.text, by=body.by)
         self.pending_commands[run_id].append(command)
         self._save()
@@ -294,23 +314,27 @@ class Store:
         self._put(self.runs, "run", self.run(run_id).model_copy(update={"summary": summary}))
         self._save()
 
-    def _apply_event(self, event: RunEvent) -> None:
+    def _apply_event(self, event: RunEvent, later: list[RunEvent]) -> None:
+        """Update the run, its card and its questions. `later` are newer events seen earlier."""
         run = self.run(event.run_id)
         if event.kind is EventKind.ARTIFACT:
             self._attach_artifact(run, event)
         if run.mode is not RunMode.LIVE_BRIDGE:
             return  # an imported run's status was final when it was posted
+        if later and (event.kind is not EventKind.QUESTION or any(e.kind in HUMAN_KINDS for e in later)):
+            return  # out of order, and overtaken by what we already know
         match event.kind:
             case EventKind.QUESTION:
                 self._open_question(run, event)
-                self._set_run_status(run.id, RunStatus.NEEDS_INPUT)
+                if self._open_questions(run.id):  # a retried question may be answered already
+                    self._set_run_status(run.id, RunStatus.NEEDS_INPUT)
             case EventKind.PROMPT | EventKind.ANSWER | EventKind.FOLLOW_UP:
                 # Any human message resumes the agent, so a question still open here is settled.
                 for question in self._open_questions(run.id):
                     self._close_question(question, event.text or "", by=None, at=event.ts)
                 self._set_run_status(run.id, RunStatus.RUNNING)
-            case EventKind.ASSISTANT | EventKind.TOOL_CALL if run.status is RunStatus.FAILED:
-                self._set_run_status(run.id, RunStatus.RUNNING)  # it recovered
+            case EventKind.ASSISTANT | EventKind.TOOL_CALL if run.status is not RunStatus.NEEDS_INPUT:
+                self._set_run_status(run.id, RunStatus.RUNNING)  # it recovered or was resumed
             case EventKind.ERROR:
                 self._set_run_status(run.id, RunStatus.FAILED, ended_at=event.ts)
             case EventKind.DONE if run.status is RunStatus.RUNNING:
@@ -556,7 +580,7 @@ class Store:
         if len(complete) < len(raw):
             log.warning("dropping a half-written last line in %s", events_file)
             os.truncate(events_file, len(complete))
-        for line in complete.splitlines():
+        for line in filter(bytes.strip, complete.splitlines()):
             event = RunEvent.model_validate_json(line)
             self._events[event.run_id].setdefault(event.seq, event)
 
