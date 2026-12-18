@@ -69,7 +69,20 @@ def test_the_protocol_text_documents_the_format_parse_question_reads():
         "```\nQUESTION: Which one?\nOPTIONS: a | b\n```",
         "```text\nQUESTION: Which one?\nOPTIONS: a | b\n```\n\nI'll wait for your answer.",
         "QUESTION: Which one?\nOPTIONS: a | b\nLet me know which you prefer.",
+        "QUESTION: Which one?\nOPTIONS: a | b\nI\u2019ll wait for your choice.",
     ],
 )
 def test_code_fences_and_a_waiting_remark_are_ignored(text):
     assert parse_question(text) == ("Which one?", ["a", "b"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Here is the format:\n```\nQUESTION: <one-line question>\nOPTIONS: a | b\n```",
+        "QUESTION: Which one?\nOPTIONS: a | b\nI am now refactoring the parser, waiting on tests.",
+        "QUESTION: Which one?\nOPTIONS: a | b\nWaiting for CI, then I merge.",
+    ],
+)
+def test_a_quoted_protocol_or_ongoing_work_is_not_a_question(text):
+    assert parse_question(text) is None

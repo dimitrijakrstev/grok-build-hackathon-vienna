@@ -87,7 +87,12 @@ _MARKUP = r"[\s>*_`#-]*"
 _QUESTION_RE = re.compile(rf"^{_MARKUP}question[*_`]*\s*:[*_`]*\s*(?P<text>.*)$", re.IGNORECASE)
 _OPTIONS_RE = re.compile(rf"^{_MARKUP}options[*_`]*\s*:[*_`]*\s*(?P<text>.*)$", re.IGNORECASE)
 
-_WAITING_RE = re.compile(r"\b(?:wait(?:ing)?|let me know|your (?:answer|reply|choice|call))\b", re.IGNORECASE)
+# "I'll wait for your answer." or "Let me know ...", but not "I keep working while waiting on tests".
+_WAITING_RE = re.compile(
+    r"^\W*(?:let me know\b|(?:(?:i\W?ll|i will|i\W?m|i am)\s+)?(?:a?wait|a?waiting)\b.{0,40}\byour?\b)",
+    re.IGNORECASE,
+)
+_PLACEHOLDER_RE = re.compile(r"^<[^<>]*>$")  # the protocol quoted as an example, not a question
 _FENCE_RE = re.compile(r"^\s*(?:```|~~~)\w*\s*$")
 
 
@@ -103,7 +108,7 @@ def parse_question(text: str) -> tuple[str, list[str]] | None:
     ignored, and so are code fences. Case and Markdown emphasis around the keywords don't matter.
     """
     lines = [line for line in text.splitlines() if line.strip() and not _FENCE_RE.match(line)]
-    if len(lines) >= 3 and _OPTIONS_RE.match(lines[-2]) and _WAITING_RE.search(lines[-1]):
+    if len(lines) >= 3 and _OPTIONS_RE.match(lines[-2]) and _WAITING_RE.match(lines[-1]):
         lines = lines[:-1]
     options: list[str] = []
     if lines and (match := _OPTIONS_RE.match(lines[-1])):
@@ -114,7 +119,9 @@ def parse_question(text: str) -> tuple[str, list[str]] | None:
     if match is None:
         return None
     question = _clean(match["text"])
-    return (question, options) if question else None
+    if not question or _PLACEHOLDER_RE.match(question):
+        return None
+    return question, options
 
 
 def build_instructions(factory_root: Path) -> str:
@@ -994,6 +1001,8 @@ class Bridge:
                         "run_id": self.run_model.id,
                         "seq": self.seq,
                         "id": event_id(self.run_model.id, self.seq),
+                        "tool": event.tool and redact.redact_text(event.tool),
+                        "files": [redact.redact_text(file) for file in event.files],
                     }
                 )
             )

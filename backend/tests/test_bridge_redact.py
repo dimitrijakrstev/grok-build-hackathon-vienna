@@ -440,6 +440,10 @@ def test_sponsor_key_shapes(key):
         "3:SOME_API_KEY={}",  # grep -n
         ".env:3:SOME_API_KEY={}",  # grep -rn
         "+SOME_API_KEY={}",  # git diff
+        "config/app.yaml-12-  api_key: {}",  # grep -C context
+        "12-  api_key: {}",
+        '{{"value": "{}", "name": "SOME_API_KEY"}}',
+        "cur" + "l -sSu admin:{} https://example.com",
         "12:api_key: {}",
         "config/app.yaml:12:  api_key: {}",
         "+  api_key: {}",
@@ -477,3 +481,10 @@ def test_a_broken_emoji_is_made_sendable():
     out = redact_text("ok \ud83d then \U0001f600 and \u0107")
     assert out.encode("utf-8")
     assert out == "ok ? then \U0001f600 and \u0107"
+
+
+def test_an_escaped_quote_does_not_end_a_nested_json_secret():
+    inner = json.dumps({"password": 'fictional"tail9', "note": "kept"})
+    out = redact_text(json.dumps({"body": inner}))
+    assert "tail9" not in out
+    assert json.loads(json.loads(out)["body"])["note"] == "kept"

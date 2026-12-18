@@ -188,7 +188,7 @@ _JSON_FIELD = re.compile(
 )
 # The optional prefixes are what `grep -n` and `git diff` put in front of a line.
 _YAML_FIELD = re.compile(
-    r"(?m)^(?P<pre>(?:[^\s:]{1,200}:)?(?:\d{1,7}[:\-])?[+\-]?[ \t]*(?:-[ \t]+)?)"
+    r"(?m)^(?P<pre>(?:[^\s:]{1,200}:)?(?:(?:[^\s:]{1,200}-)?\d{1,7}[:\-])?[+\-]?[ \t]*(?:-[ \t]+)?)"
     r"(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})(?P<sep>[ \t]*:[ \t]+)"
     r"(?P<val>\"[^\"\n]*\"|'[^'\n]*'|[^\s#\"'][^\s#]*)(?P<rest>[ \t]*(?:#[^\n]*)?)$"
 )
@@ -196,7 +196,8 @@ _YAML_FIELD = re.compile(
 
 # JSON inside a JSON string: \\"api_key\\": \\"...\\"
 _ESCAPED_JSON_FIELD = re.compile(
-    r"(?P<pre>\\\"(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})\\\"\s*:\s*\\\")(?P<val>[^\"\\\n]+)"
+    r"(?P<pre>\\\"(?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})\\\"\s*:\s*\\\")"
+    r"(?P<val>(?:[^\"\\\n]|\\\\(?:\\[\"\\]|[^\"\\\n]))+)"
 )
 # {"name": "API_KEY", "value": "..."}, as in Docker, Kubernetes and CI configuration
 _NAME_VALUE_PAIR = re.compile(
@@ -204,7 +205,14 @@ _NAME_VALUE_PAIR = re.compile(
     r"[\"']value[\"']\s*:\s*[\"'])(?P<val>[^\"'\n]+)",
     re.IGNORECASE,
 )
-_CURL_USER = re.compile(r"(\bcurl\b[^\n]{0,500}?\s(?:-u|--user)[ =]?[\"']?[^\s:\"']{1,200}:)([^\s\"']+)")
+_VALUE_NAME_PAIR = re.compile(
+    r"(?P<pre>[\"']value[\"']\s*:\s*[\"'])(?P<val>[^\"'\n]+)(?P<post>[\"']\s*,\s*"
+    r"[\"'](?:name|key)[\"']\s*:\s*[\"'](?P<name>[A-Za-z_][A-Za-z0-9_.\-]{0,100})[\"'])",
+    re.IGNORECASE,
+)
+_CURL_USER = re.compile(
+    r"(\bcurl\b[^\n]{0,500}?\s(?:-[A-Za-z]*u|--user)[ =]?[\"']?[^\s:\"']{1,200}:)([^\s\"']+)"
+)
 
 
 def _sub_secret(m: re.Match[str]) -> str:
@@ -266,16 +274,10 @@ def _yaml_field(m: re.Match[str]) -> str:
     return f"{m.group('pre')}{name}{m.group('sep')}{quote}{MARK.format('secret')}{quote}{m.group('rest')}"
 
 
-def _escaped_json_field(m: re.Match[str]) -> str:
+def _named_value(m: re.Match[str]) -> str:
     if not is_secret_name(m.group("name")) or _keep_quoted(m.group("val")):
         return m.group(0)
-    return f"{m.group('pre')}{MARK.format('secret')}"
-
-
-def _name_value_pair(m: re.Match[str]) -> str:
-    if not is_secret_name(m.group("name")) or _keep_quoted(m.group("val")):
-        return m.group(0)
-    return f"{m.group('pre')}{MARK.format('secret')}"
+    return f"{m.group('pre')}{MARK.format('secret')}{m.groupdict().get('post', '')}"
 
 
 _RULES: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
@@ -287,8 +289,9 @@ _RULES: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
     (_URL_CREDS, _url_creds),
     (_CLI_FLAG, _cli_flag),
     (_CURL_USER, _sub_secret),
-    (_ESCAPED_JSON_FIELD, _escaped_json_field),
-    (_NAME_VALUE_PAIR, _name_value_pair),
+    (_ESCAPED_JSON_FIELD, _named_value),
+    (_NAME_VALUE_PAIR, _named_value),
+    (_VALUE_NAME_PAIR, _named_value),
     (_JSON_FIELD, _json_field),
     (_ASSIGN, _assign),
     (_YAML_FIELD, _yaml_field),
