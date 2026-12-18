@@ -1,50 +1,34 @@
 # Handoff
 
-Live state only, max 60 lines. Rewritten by `/handoff` at the end of each session. Finished work moves to `HANDOFF-DONE.md`.
-
 ## Goal
 
-Win the Grok Build Hackathon Vienna (Fri 18 Dec 2026) with the **Software Factory board** for Imploa AI's "Beyond the Terminal" challenge (primary) and Overall (secondary). Scoring: agent capability 30%, usefulness 25%, use of Grok Build 15%, creativity 15%, demo 15%.
+Rehearse the [90-second demo](docs/deliverables/2026-12-18/demo-script.md) before the 16:45 freeze. Record the replay at 17:00, capture the backup video at 17:15 and submit by 17:45.
 
-## Now (15:05)
+## Now (15:48 Vienna time)
 
-- **All four parts are on `main`:** server, Grok layer with `factory/`, board UI in `frontend/` (#31), bridge with backfill and deterministic scorers (#32). 796 backend tests pass; mypy is clean.
-- **Running on Nikola's laptop:** server `http://10.12.3.111:8000`, restarted after #32, and board `http://10.12.3.111:3000`. Logs: `logs/server.log`, `logs/board.log`.
-- **Grok has not run in the product yet.** Nobody has an xAI API key, and the keys in `.env` are empty. Plan: call the Grok Build CLI, which is installed, signed in and tested by hand on Nikola's laptop.
-- **In progress:** task 07 (Nikola, fresh session) and task 05 (Dime, server files until the freeze; open: #34 and false positives in `backend/app/scorers/deterministic.py`). Taskov and Jakov have no open issues; branch from `main` for new work.
+- The shared server at `10.12.3.111:8000` served the API and WebSocket. The board at `:3000` returned HTTP 200. The root on `:8000` returned 404 during the rehearsal.
+- Dime imported a real 69-event session. Live Claude Code run `cc-7cc43a3e42dc` asked a question, received the API answer, resumed and finished with a summary and all five scores. See the [runbook](docs/deliverables/2026-12-18/runbook.md).
+- [PR #39](https://github.com/dimitrijakrstev/grok-build-hackathon-vienna/pull/39) tested the sandboxed CLI on Nikola's Mac. The snapshot reports Grok results and estimated spend, not the selected transport. One judge call reported $0.065988 equivalent against a $0.05 reservation.
+- The shared optimizer opened [PR #43](https://github.com/dimitrijakrstev/grok-build-hackathon-vienna/pull/43). Its cluster contained one run by one teammate. The diff applied in a temporary copy. Its proposed Bash rule also blocked the public `.env.example` template in a matcher test.
+- Dime's `feat/live-e2e-proof` builds on #40. It keeps existing YAML intact, rejects new rules that block the template and rejects truncated outer JSON in the judge and optimizer. These changes do not revise #43.
 
 ## Next
 
-1. **Task 07, now.** The prompt is at the end of `tasks/07-nikola-grok-without-api-key.md`. First real summary by 15:40; stop and choose a way out if there is none by 15:50.
-2. **Thin path on two laptops (overdue since 14:30).** Everyone pulls `main`. Dime starts a bridged run; someone answers it from another laptop. Pick a teammate in the sidebar first.
-3. **Backfill**, one person first: `cd backend && uv run python -m bridge.backfill --teammate <id> --since 12:00 --dry-run`, then without `--dry-run`.
-4. The rest of `tasks/06-nikola-integration.md`: first real factory PR, "prevented", 16:45 freeze, 17:00 recording, 17:15 video, 17:45 submit.
+1. Nikola and Dime should resolve the [single-process rollout](https://github.com/dimitrijakrstev/grok-build-hackathon-vienna/pull/42) before changing the shared URL. With the launcher, run `./scripts/start.sh --build` and check the board, API and socket on 8000. Otherwise keep the two-process setup.
+2. Check the server log for the CLI transport. Rehearse a browser answer on laptop 2 and a diff-line sticky note. Use a fresh run and check its ID.
+3. Review the false positive in #43 before Apply. Use a reviewed proposal for the merge. Update the bridge checkout and verify a Claude Code block before claiming live prevention.
+4. Use the actual cluster counts in the pitch. Keep a finished proposal ready. If another optimizer is drafting, follow it instead of starting another.
+5. Follow the [recording instructions](docs/deliverables/2026-12-18/runbook.md). Read the take privately before committing it. Replay starts at server startup.
 
 ## Open questions
 
-- Will the xAI staff give us API credits? If so, task 07 isn't needed.
-- Taskov removed the filters on the Runs page, but `SPEC.md` § 3 lists them. Restore them, or change the spec?
-- `feat/board-ui` still holds personal details and a photo of Imploa's CEO, and the repo is public. They aren't on `main`. Should Taskov delete that branch?
-
-## Not proven yet
-
-- Any Grok call made by the server.
-- Opening and merging a factory PR on real GitHub (`backend/app/factory_git.py`).
-- Answering a question from a second physical laptop. Dime's laptop did reach the server.
-
-## Known limits
-
-- The board has the server's address built in. If the IP changes: stop port 3000, then `cd frontend && NEXT_PUBLIC_API_URL=http://<new-ip>:8000 pnpm build && pnpm start`.
-- If the bridge process is killed while a question is open, the card stays on "needs input". Dime's old test run `cc-ea068c007194` is in that state.
-- A second run started with the task ID of a card that already has a live run takes over that card. A waiting card linked to a backfill run isn't reset (#34).
-- Redaction removes secrets, not names, emails or home paths. Read a recording before committing it.
+- Who will verify the second-browser answer and the merge on stage?
+- The older UI branch was flagged for personal data. Keep it out of the demo pending the owner's review.
 
 ## Suggested skills
 
-`tdd` and `code-review` for task 07, `diagnosing-bugs` for demo blockers, `unslop` for the README, `handoff` at the end.
+Use `tdd` for regressions, `unslop` for judge-facing copy and `handoff` after rehearsal.
 
 ## Pointers
 
-- Plan: `SPEC.md` · Tasks: `tasks/` · Demo: `docs/deliverables/2026-12-18/` (`demo-script.md`; `runbook.md` has the record and replay commands)
-- How the bridge behaves: the descriptions of #25 and #32. The board: #31. The server: #3. The Grok layer: #2 and #29.
-- History: `grep -n '^## ' HANDOFF-DONE.md`, then a ranged read.
+[Plan](SPEC.md) · [Integration](tasks/06-nikola-integration.md) · [CLI limits](docs/adr/0004-grok-through-the-cli.md) · [Apply semantics](docs/adr/0003-factory-proposals.md)

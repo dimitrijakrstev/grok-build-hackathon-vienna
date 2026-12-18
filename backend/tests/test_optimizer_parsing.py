@@ -52,9 +52,10 @@ REPLY = {
         "```\n" + json.dumps(REPLY) + "\n```\n",
         "Here is the verdict:\n```json\r\n" + json.dumps(REPLY) + "\r\n```\nThanks.",
         "Verdict: " + json.dumps(REPLY) + " (end)",
+        "[Grok] Verdict: " + json.dumps(REPLY),
         "﻿" + json.dumps(REPLY),
     ],
-    ids=["bare", "json-fence", "plain-fence", "prose-and-crlf-fence", "prose-around", "bom"],
+    ids=["bare", "json-fence", "plain-fence", "prose-and-crlf-fence", "prose-around", "prefix", "bom"],
 )
 def test_judge_parses_fenced_or_wrapped_json_into_the_same_scores(text):
     by = {r.scorer: r for r in judge.parse_judgement(text, JUDGE_RUN, JUDGE_EVENTS, 0.02)}
@@ -94,7 +95,8 @@ def test_a_guardrail_that_would_block_ordinary_tool_calls_is_refused(pattern):
 
 
 def test_the_real_guardrails_pass_the_breadth_check():
-    validate_factory_file("guardrail", "factory/guardrails.yaml", guardrails_with_new_rule())
+    old = (judge.ROOT / "factory/guardrails.yaml").read_text()
+    validate_factory_file("guardrail", "factory/guardrails.yaml", guardrails_with_new_rule(), old)
 
 
 def raw_turns(*turns):
@@ -124,7 +126,7 @@ def raw_turns(*turns):
 NEW_RULE_YAML = (
     "  - id: no-env-read\n"
     "    tool: Bash\n"
-    "    pattern: '(cat|less|head|tail)\\s+\\S*\\.env\\b'\n"
+    "    pattern: '(cat|less|head|tail)\\s+\\S*\\.env\\b(?!\\.example\\b)'\n"
     "    message: Never read .env. Ask the human for the value instead.\n"
 )
 
@@ -148,3 +150,15 @@ async def test_fenced_arguments_and_content_still_make_a_diff_that_only_adds_the
     removed = [x for x in diff.splitlines() if x.startswith("-") and not x.startswith("---")]
     assert removed == []  # existing rules and comments stay as they were
     assert added == ["+" + x for x in NEW_RULE_YAML.splitlines()]
+
+
+def test_truncated_outer_object_cannot_promote_a_nested_judgement():
+    incomplete = 'Verdict:\n```json\n{"debug": ' + json.dumps(REPLY) + "\n```"
+    with pytest.raises(ValueError):
+        judge.parse_judgement(incomplete, JUDGE_RUN, JUDGE_EVENTS, 0)
+
+
+def test_proposed_rule_must_allow_the_public_environment_template():
+    old = (judge.ROOT / "factory/guardrails.yaml").read_text()
+    with pytest.raises(ValueError, match=r"env\.example"):
+        validate_factory_file("guardrail", "factory/guardrails.yaml", _with_pattern(r"\.env\b"), old)

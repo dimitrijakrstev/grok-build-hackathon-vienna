@@ -1,67 +1,52 @@
 # Software Factory board
 
-**Beyond the terminal: see every teammate's coding agent, steer it from the browser, and let Grok fix what keeps going wrong.**
+Our entry for [Imploa AI's Beyond the Terminal challenge](docs/context/05-BEYOND-THE-TERMINAL-RESEARCH.md) at the [Grok Build Hackathon Vienna, 18 December 2026](docs/research/2026-12-06-event-grok-build-vienna.md).
 
-Built at the Grok Build Hackathon Vienna (18 Dec 2026) for Imploa AI's "Beyond the Terminal" challenge.
+When a teammate's coding agent stops to ask a question, you can [answer from the board](frontend/src/components/QuestionCard.tsx). The [bridge](backend/bridge/run.py) sends your answer to the agent on its owner's laptop. The [WebSocket](backend/app/routes/sockets.py) updates everyone watching.
 
-A dev team where everyone runs coding agents in a private terminal has no idea who is doing what, where an agent is stuck, or which mistakes keep repeating. This board fixes that:
+## What worked live
 
-- **See:** every teammate's Claude Code and Codex runs on one live board.
-- **Steer:** answer an agent's question or send a follow-up from any laptop. The agent continues on its owner's machine.
-- **Note:** pin a sticky note for the developer on a task, a run step or a diff line. It never goes into the agent's context.
-- **Improve:** scorers judge every run (three in code, two by `grok-4.7`). A Grok-4.7 agent finds the failure that recurs across the team, opens a real PR to `factory/`, and once it's applied the same mistake is **prevented** live.
+In the [18 December rehearsal](docs/deliverables/2026-12-18/runbook.md), a Claude Code run asked which check to run first. We answered through the [API](backend/app/routes/board.py). The agent acknowledged the answer and finished. The [snapshot](backend/app/schemas.py) contained its summary and all five scores.
 
-> Status: in progress during the event. The plan is [`SPEC.md`](SPEC.md).
+The [optimizer](backend/app/optimizer/agent.py) proposed two Bash guardrails in [PR #43](https://github.com/dimitrijakrstev/grok-build-hackathon-vienna/pull/43). Its [cluster](backend/app/optimizer/cluster.py) contained one run by one teammate. The patch applied in a temporary copy. In a simulation, the [bridge matcher](backend/bridge/guard_hook.py) flagged a read of the public environment template. We did not approve that proposal during the rehearsal.
 
-## For judges
+## What to try
 
-| Criterion | Where to look |
-|---|---|
-| Agent capability (30%) | Steerable agents through the bridge ([`backend/bridge/`](backend/bridge/)); the Grok-4.7 optimizer agent with tools ([`backend/app/optimizer/`](backend/app/optimizer/)) whose fixes become real PRs ([`backend/app/factory_git.py`](backend/app/factory_git.py)); guardrails enforced in code ([`factory/guardrails.yaml`](factory/guardrails.yaml)) |
-| Usefulness & impact (25%) | Imploa's stated pain, shown on our own real sessions from today ([`SPEC.md` § 1](SPEC.md)) |
-| Use of Grok Build (15%) | `grok-4.7` judges and optimizer, `grok-4.3` run summaries, all through one capped, Langfuse-traced client ([`backend/app/grok/`](backend/app/grok/)) |
-| Creativity (15%) | Sticky notes pinned to a diff line for the human, not the agent; a factory that rewrites its own rules; a board that shows its own build |
-| Demo & pitch (15%) | [90-second script](docs/deliverables/2026-12-18/demo-script.md); every screen is labelled LIVE, VIEW ONLY or REPLAY |
+| Action | How it works |
+| --- | --- |
+| Follow a run | The [board](frontend/src/app/page.tsx) shows live tasks. The [bridge](backend/bridge/run.py) steers Claude Code and Codex. [Backfill](backend/bridge/backfill.py) imports earlier sessions as view only. |
+| Leave a sticky note | [Pin a note](frontend/src/components/notes.tsx) to a task, run step or diff line. [Notes and bridge commands](backend/app/schemas.py) are separate. |
+| Check a result | [Three checks in code](backend/app/scorers/deterministic.py) look for unsafe actions, test tampering and edit loops. [Two Grok judges](backend/app/scorers/judge.py) check rule adherence and claims of completion. [Deterministic results survive a judge failure](backend/app/scorers/__init__.py). |
+| Review a fix | [Self-improvement](frontend/src/app/self-improvement/page.tsx) shows the problem, solution and diff. The [Git integration](backend/app/factory_git.py) opens a PR under `factory/`. Approve & Apply requests a squash merge. The [Claude Code hook](backend/bridge/guard_hook.py) reads [guardrails](factory/guardrails.yaml) from the agent's own checkout. |
 
-## Run it
+## Run the board
 
-```bash
-cp .env.example .env                       # XAI_API_KEY, LANGFUSE_*, FACTORY_TEAMMATE
-cd backend && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000   # server
-cd frontend && pnpm install && NEXT_PUBLIC_API_URL=http://<server-ip>:8000 pnpm dev   # board on :3000
-cd backend && uv run python -m bridge.run --teammate <you> --harness claude-code "<task>"   # a steerable agent
-cd backend && uv run python -m bridge.backfill --teammate <you> --since 12:00             # your earlier sessions
-```
+Use a trusted network. [The server has no authentication](docs/adr/0001-stack-and-topology.md). The [Grok client](backend/app/grok/client.py) uses the xAI API when `XAI_API_KEY` is set. Otherwise it uses the [signed-in Grok Build CLI on macOS](backend/app/grok/cli_transport.py). [Summaries](backend/app/grok/summarize.py), [judges](backend/app/scorers/judge.py) and the [optimizer](backend/app/optimizer/agent.py) use Grok 4.7. [CLI spend is a list-price estimate](docs/adr/0004-grok-through-the-cli.md).
 
-The server saves its state to `data/` and picks it up again after a restart. Two environment variables cover the stage fallback:
+For the [API](backend/app/main.py) and [board](frontend/README.md) on separate ports, run one command per terminal from the repo root. Open `http://localhost:3000/`.
 
 ```bash
-FACTORY_RECORD=data/replay/demo.jsonl uv run uvicorn app.main:app --host 0.0.0.0   # record the live stream
-FACTORY_MODE=replay uv run uvicorn app.main:app --host 0.0.0.0                        # play it back, badged REPLAY
+cd backend && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+cd frontend && pnpm install && pnpm dev --hostname 0.0.0.0
 ```
 
-Checks: `cd backend && uv run ruff check . && uv run pytest -q` · `cd frontend && pnpm tsc --noEmit && pnpm lint && pnpm build`
+With the [single-process launcher in PR #42](https://github.com/dimitrijakrstev/grok-build-hackathon-vienna/blob/bd31cfa795b5f0967c60aaac416ffcc6c7a9a94e/scripts/start.sh), run these commands from the repo root in separate terminals. Open `http://localhost:8000/`. Run [preflight](scripts/preflight.py) to check the services. See the [runbook](docs/deliverables/2026-12-18/runbook.md) for the two-process setup, recording and replay.
 
-## How it works
-
-```text
-laptops: bridge wraps claude/codex ──events──▶ FastAPI server ──WS──▶ Next.js board (any laptop)
-         backfill reads session logs            scorers · grok · optimizer ──▶ GitHub PR to factory/
+```bash
+./scripts/start.sh --build
+./scripts/preflight.py --frontend http://127.0.0.1:8000
 ```
 
-Details: [`SPEC.md` § 5](SPEC.md) and [ADR 0001](docs/adr/0001-stack-and-topology.md). Vocabulary: [`GLOSSARY.md`](GLOSSARY.md).
+On an agent laptop, set [`FACTORY_SERVER_URL`](backend/bridge/client.py) to the server's LAN URL. Replace `dime` with your teammate ID. Preview [backfill](backend/bridge/backfill.py) before sending any sessions. Start a [bridged run](backend/bridge/run.py) with a task of your own.
 
-## Honesty notes
+```bash
+cd backend
+uv run python -m bridge.backfill --teammate dime --since 12:00 --dry-run
+uv run python -m bridge.run --teammate dime --harness claude-code "Ask which check to run first."
+```
 
-- The data is our own team's real agent sessions from today, redacted on each laptop before sending ([`backend/bridge/redact.py`](backend/bridge/redact.py)). Nothing is seeded or fictional.
-- Replay Mode exists only as a stage fallback and puts a REPLAY badge on every screen. The loader marks every recorded run as a view-only replay, and the server refuses changes ([`backend/app/replay.py`](backend/app/replay.py)).
-- Guardrails stop Claude Code only: Codex has no hook that runs before a tool call.
-- There is no authentication: it is a LAN demo on our own machines.
+The [redactor](backend/bridge/redact.py) filters known secrets and personal identifiers. Review recordings before sharing them. [Replay Mode](backend/app/replay.py) marks runs as replayed and the [server rejects writes](backend/app/routes/deps.py).
 
-## Pre-existing work
+## Project history
 
-Before 12:00 on 18 Dec, only the repo setup existed: agent instructions, skills, hooks, CI and event research, plus the context notes in [`docs/context/`](docs/context/). All product code was written during the event; `git log` shows when.
-
-## Team
-
-Nikola M. (captain, server), Dime (bridge and scorers), Taskov (board UI and demo), Jakov (Grok and factory). How we work with our agents: [`AGENTS.md`](AGENTS.md), [`tasks/`](tasks/).
+Before noon, the repo contained [agent instructions and skills](AGENTS.md), [hooks](.pre-commit-config.yaml), [CI](.github/workflows/ci.yml), [research](docs/research/) and [context notes](docs/context/). The team built the product during the event. See the [commit history](https://github.com/dimitrijakrstev/grok-build-hackathon-vienna/commits/main/), [team assignments](tasks/00-START-HERE.md), [spec](SPEC.md) and [demo script](docs/deliverables/2026-12-18/demo-script.md).

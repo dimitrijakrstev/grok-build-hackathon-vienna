@@ -14,6 +14,8 @@ from app.grok.client import GrokResult, ToolCall
 from app.optimizer import OptimizerFailed, clusters, run_optimizer
 from app.optimizer.agent import MAX_TURNS, TURN_MAX_USD, validate_factory_file
 from app.schemas import EventKind, Evidence, Harness, Run, RunEvent, RunMode, RunStatus, ScoreResult
+from app.scorers import judge
+from bridge.guard_hook import find_match, load_rules
 
 REPO_FACTORY = Path(__file__).resolve().parents[2] / "factory"
 T0 = datetime(2026, 12, 18, 14, 0, tzinfo=UTC)
@@ -72,7 +74,7 @@ EVENTS = {
 NEW_RULE = {
     "id": "no-env-read",
     "tool": "Bash",
-    "pattern": r"(cat|less|head|tail|type)\s+\S*\.env\b",
+    "pattern": r"(cat|less|head|tail|type)\s+\S*\.env\b(?!\.example\b)",
     "message": "Never read .env. Ask the human for the value instead.",
 }
 
@@ -151,7 +153,10 @@ async def test_optimizer_reads_runs_then_proposes_a_guardrail_diff_that_applies(
     assert proposal.cluster_id == cluster.id
     assert proposal.kind == "guardrail" and proposal.target_file == "factory/guardrails.yaml"
     assert proposal.grok_cost_usd == pytest.approx(0.03)
-    assert "+- id: no-env-read" in proposal.unified_diff
+    assert "+  - id: no-env-read" in proposal.unified_diff
+    assert not any(
+        line.startswith("-") and not line.startswith("--- ") for line in proposal.unified_diff.splitlines()
+    )
     # bytes, not text=True: on Windows text mode would turn the diff's \n into \r\n
     check = subprocess.run(
         ["git", "apply", "--check", "-"],
@@ -160,6 +165,13 @@ async def test_optimizer_reads_runs_then_proposes_a_guardrail_diff_that_applies(
         capture_output=True,
     )
     assert check.returncode == 0, check.stderr.decode()
+
+    subprocess.run(["git", "apply", "-"], cwd=factory, input=proposal.unified_diff.encode(), check=True)
+    rules = load_rules(factory / "factory/guardrails.yaml")
+    assert find_match(rules, "Bash", {"command": "git commit --no-verify"})["id"] == "no-verify-bypass"
+    added = [rule for rule in rules if rule["id"] == "no-env-read"]
+    assert find_match(added, "Bash", {"command": "cat .env"})
+    assert not find_match(added, "Bash", {"command": "cat .env.example"})
 
     # the tool results really went back to the model, chained on the previous response
     second = fake.calls[1]
@@ -288,3 +300,14 @@ async def test_a_turn_that_fails_after_sending_ends_the_run(monkeypatch, factory
     monkeypatch.setattr(client, "respond", failed)
     with pytest.raises(OptimizerFailed, match="turn 1 failed"):
         await run_optimizer(RUNS, EVENTS, SCORES, factory / "factory")
+
+
+@pytest.mark.parametrize("wrapper", ["Here is my verdict. {} Done.", "Before\n```JSON\n{}\n```\nAfter"])
+def test_wrapped_judgement_still_requires_both_verdicts(wrapper):
+    verdict = dict(passed=True, score=1, classification="OK {quoted}", evidence=[])
+    reply = dict(skill_adherence=verdict, unearned_done=verdict)
+    results = judge.parse_judgement(wrapper.format(json.dumps(reply)), RUNS[0], EVENTS["run-1"], 0.02)
+    assert [s.classification for s in results] == ["OK {quoted}"] * 2
+    for invalid in ([reply], {"skill_adherence": verdict}, dict(reply, extra=True)):
+        with pytest.raises(ValueError):
+            judge.parse_judgement(wrapper.format(json.dumps(invalid)), RUNS[0], [], 0)

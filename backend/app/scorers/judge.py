@@ -154,7 +154,6 @@ def _score_id(run_id: str, scorer: str) -> str:
 
 # Greedy, to the last closing fence: a JSON string inside may itself hold a ``` fence.
 _FENCE = re.compile(r"```[\w-]*[ \t]*\r?\n(.*)\r?\n[ \t]*```", re.DOTALL)
-_MAX_STARTS = 8
 
 
 def loads_json(text: str) -> Any:
@@ -166,17 +165,14 @@ def loads_json(text: str) -> Any:
     """
     text = text.strip().lstrip("\ufeff")
     fenced = _FENCE.search(text)
-    for candidate in ([fenced.group(1).strip()] if fenced else []) + [text]:
-        try:
-            return json.loads(candidate)
-        except json.JSONDecodeError:
-            pass
-        starts = [i for i, ch in enumerate(candidate) if ch in "{["][:_MAX_STARTS]
-        for start in starts:
-            try:
-                return json.JSONDecoder().raw_decode(candidate, start)[0]
-            except json.JSONDecodeError:
-                continue
+    candidate = fenced.group(1).strip() if fenced else text
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError:
+        # Never salvage a nested object from a broken outer response.
+        start = re.search(r"\{|\[(?![\w .-]+\])", candidate)
+        if start:
+            return json.JSONDecoder().raw_decode(candidate, start.start())[0]
     raise json.JSONDecodeError("no JSON value in the model output", text, 0)
 
 
