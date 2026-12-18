@@ -65,7 +65,7 @@ export default function RunsPage() {
                 onClick={() => pick(f)}
               >
                 {f}
-                <span className="opacity-60 tabular-nums">{n}</span>
+                <span className="opacity-80 tabular-nums">{n}</span>
               </button>
             );
           })}

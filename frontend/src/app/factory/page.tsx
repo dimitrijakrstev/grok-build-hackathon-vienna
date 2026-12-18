@@ -62,7 +62,11 @@ export default function FactoryPage() {
   useEffect(() => {
     let live = true;
     loadFactory().then(
-      (f) => live && setFiles(f),
+      (f) => {
+        if (!live) return;
+        setFiles(f);
+        setError(false);
+      },
       () => live && setError(true),
     );
     return () => {
@@ -254,7 +258,7 @@ function Definition({ files, open }: { files: FactoryFile[]; open: (path: string
         </Section>
       </div>
 
-      <Section title="Guardrails" sub="Checked before a tool call runs. A match blocks the call, and the agent gets the message.">
+      <Section title="Guardrails" sub="Checked before each tool call in Claude Code runs started through the bridge. A match blocks the call.">
         {rules.length === 0 ? (
           <Missing>{guardrails ? "No rules found in guardrails.yaml." : "factory/guardrails.yaml not found."}</Missing>
         ) : (
@@ -291,7 +295,7 @@ function RewriteLoop() {
       icon: <Logo name="grok" size={22} />,
       title: "Grok reads failures",
       text: "It reads the runs that failed the same scorer, and the files in factory/.",
-      live: snapshot && plural(snapshot.clusters.length, "failure pattern"),
+      live: snapshot && plural(new Set(snapshot.scores.filter((s) => !s.passed).map((s) => s.scorer)).size, "failing check"),
     },
     {
       icon: <Logo name="github" size={22} />,
@@ -337,7 +341,7 @@ function RewriteLoop() {
         ))}
       </ol>
       <p className="mt-3 flex items-center justify-center gap-2.5 rounded-xl border border-dashed border-line-strong px-4 py-3 text-[15px] text-ink-2">
-        <RotateCcw size={17} className="shrink-0" /> New runs use the new files. Their scores show whether the fix worked.
+        <RotateCcw size={17} className="shrink-0" /> After a <code className="font-mono">git pull</code>, new runs use the new files. Their scores show whether the fix worked.
       </p>
 
       {proposals.length === 0 ? (

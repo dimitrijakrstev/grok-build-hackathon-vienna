@@ -34,12 +34,12 @@ export default function StatsPage() {
 
   return (
     <>
-      <PageHead title="My Stats" sub="What the team's runs added up to today, and what you did on the board" />
+      <PageHead title="My Stats" sub="What the team's runs add up to, and what you did on the board" />
       <div className="flex max-w-6xl flex-col gap-8 p-7">
         <section className="flex flex-col gap-3">
-          <h2 className="eyebrow">Team today</h2>
+          <h2 className="eyebrow">Team · all runs on the board</h2>
           <div className="grid grid-cols-3 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
-            <Tile label="Runs on the board" value={runs.length} hint={`${usd(spend(runs))} total run cost`} icon={ListTree} />
+            <Tile label="Runs on the board" value={runs.length} hint={`${usd(spend(runs))} reported run cost`} icon={ListTree} />
             <Tile label="Runs scored" value={scoredRuns} hint={scoredRuns ? plural(scores.length, "check") : "No runs scored yet"} icon={ShieldCheck} />
             <Tile label="Failures caught" value={failures} hint={`in ${plural(failedRuns.size, "run")}`} icon={AlertTriangle} alarm={failures > 0} />
             <Tile label="Spend on failing runs" value={usd(wasted)} hint="Each failing run counted once" icon={Wallet} alarm={wasted > 0} />
@@ -51,7 +51,7 @@ export default function StatsPage() {
             <Panel title="Clean runs" sub="Scored runs that passed every check">
               <Gauge clean={scoredRuns - failedRuns.size} total={scoredRuns} />
             </Panel>
-            <Panel title="Run cost by teammate" sub="All of their runs on the board">
+            <Panel title="Run cost by teammate" sub="Reported cost only. Codex runs report none.">
               <Bars rows={costByTeammate(runs, teammates, me)} empty={runs.length === 0 && "No runs yet"} />
             </Panel>
           </div>

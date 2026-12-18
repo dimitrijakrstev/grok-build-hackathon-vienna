@@ -172,7 +172,7 @@ export function parseScorers(content: string): FactoryScorer[] {
 export function parseRules(content: string): FactoryRule[] {
   return entries(parse(content).rules).map((e) => ({
     id: str(e.id),
-    tool: str(e.tool),
+    tool: Array.isArray(e.tool) ? e.tool.map(str).filter(Boolean).join(", ") : str(e.tool),
     pattern: str(e.pattern),
     message: str(e.message),
   }));
