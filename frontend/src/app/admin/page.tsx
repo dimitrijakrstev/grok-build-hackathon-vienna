@@ -45,7 +45,7 @@ export default function AdminPage() {
 
         <section className="card divide-y divide-line">
           <h2 className="px-6 py-4 font-semibold">Workspace</h2>
-          <Row label="Server" value={USING_FIXTURES ? "Not set (dev fixtures)" : API_URL} />
+          <Row label="Server" value={USING_FIXTURES ? "None (dev fixtures)" : API_URL || "Same server as this page"} />
           <Row label="Connection" value={{ live: "Connected", connecting: "Connecting…", disconnected: "Disconnected", fixtures: "Dev fixtures" }[connection]} />
           <Row label="Mode" value={snapshot.mode === "replay" ? "Replay" : "Live"} />
           <div className="flex items-center gap-3 px-6 py-4">

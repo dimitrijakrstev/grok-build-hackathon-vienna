@@ -78,7 +78,7 @@ export function TaskCard({
       } ${glow ? "glow" : ""}`}
     >
       {run ? (
-        <Link href={`/runs/${run.id}`} draggable={false} className="block p-4">
+        <Link href={`/runs/detail?id=${encodeURIComponent(run.id)}`} draggable={false} className="block p-4">
           {body}
         </Link>
       ) : (

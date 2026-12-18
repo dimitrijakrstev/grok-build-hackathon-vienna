@@ -1,8 +1,9 @@
 "use client";
 
 // The one client store. Holds the Snapshot from /ws, applies every WsMessage upsert
-// by id, and exposes the REST actions from SPEC.md section 5. Without
-// NEXT_PUBLIC_API_URL it runs on dev fixtures and says so in the UI.
+// by id, and exposes the REST actions from SPEC.md section 5. It talks to the
+// server that served the page unless NEXT_PUBLIC_API_URL names another one.
+// NEXT_PUBLIC_USE_FIXTURES=1 runs it on dev fixtures and says so in the UI.
 
 import {
   createContext,
@@ -30,8 +31,15 @@ import type {
 } from "./contract";
 import { fixtureEvents, fixtureFactory, fixtureSnapshot } from "./fixtures";
 
+// "" means same origin: fetch("/api/...") and ws(s)://<page host>/ws.
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
-export const USING_FIXTURES = API_URL === "";
+export const USING_FIXTURES = process.env.NEXT_PUBLIC_USE_FIXTURES === "1";
+
+function wsUrl(path: string): string {
+  if (API_URL) return API_URL.replace(/^http/, "ws") + path;
+  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${window.location.host}${path}`;
+}
 const TEAMMATE_STORAGE_KEY = "imploa-factory:teammate";
 
 function readStoredTeammate(): string | null {
@@ -259,7 +267,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
     const open = () => {
       setConnection((c) => (c === "disconnected" ? c : "connecting")); // keep the banner while retrying
       const query = me ? `?teammate=${encodeURIComponent(me)}` : "";
-      ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws${query}`);
+      ws = new WebSocket(wsUrl(`/ws${query}`));
       ws.onopen = () => {
         retry = 0;
         setConnection("live");

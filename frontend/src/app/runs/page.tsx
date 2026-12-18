@@ -37,7 +37,7 @@ export default function RunsPage() {
             const prevented = (events[r.id] ?? []).some((e) => e.kind === "blocked");
             return (
               <li key={r.id}>
-                <Link href={`/runs/${r.id}`} className="flex items-center gap-4 px-7 py-4 transition-colors hover:bg-hover">
+                <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className="flex items-center gap-4 px-7 py-4 transition-colors hover:bg-hover">
                   <span className={`size-3 shrink-0 rounded-full ${STATUS_DOT[r.status]}`} title={r.status.replace("_", " ")} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-base font-semibold">{r.title}</p>
