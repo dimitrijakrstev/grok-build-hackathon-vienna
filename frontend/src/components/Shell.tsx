@@ -186,10 +186,11 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`${CURRENT_USER.name} · ${c.label}`}
+        title={`${CURRENT_USER.name} · Online · server: ${c.label}`}
       >
         <Avatar teammate={CURRENT_USER} size={40} />
-        <span className={`absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full ring-2 ring-canvas ${c.dot}`} />
+        {/* The signed-in user is always online; server status is in the tooltip and Admin Panel. */}
+        <span className="absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full bg-green ring-2 ring-canvas" />
       </button>
 
       {open && (
@@ -199,6 +200,9 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
             <div className="min-w-0 leading-tight">
               <p className="truncate font-semibold">{CURRENT_USER.name}</p>
               <p className="truncate text-[15px] text-ink-3">{CURRENT_USER.title}</p>
+              <p className="flex items-center gap-1.5 text-[15px] font-medium text-green">
+                <span className="size-2 rounded-full bg-green" /> Online
+              </p>
             </div>
           </div>
           <div className="border-t border-line py-1">
