@@ -461,6 +461,176 @@ class ClaudeDriver:
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
 
+# --- Codex ---
+
+
+@dataclass
+class CodexDriver:
+    """One `codex exec --json` process per turn; answers and follow-ups resume the thread.
+
+    Flags verified on codex-cli 0.179.0. First turn: `codex exec --json --skip-git-repo-check
+    -s workspace-write [-m model] -C <cwd> -`; later turns: `codex exec resume --json
+    --skip-git-repo-check [-m model] <thread_id> -` (`resume` has no `-s`; it inherits). The
+    prompt goes on stdin (`-`) so no text is ever parsed as a flag. A turn ends when the process
+    exits after `turn.completed`; its final text is the last `agent_message` with phase
+    `final_answer` (else the last `agent_message`).
+
+    Limitations: no guardrail hook (`guard_hook.py` is Claude Code only), and no spend cap flag
+    (codex reports no cost); `--max-turns` is the only cap. A message that arrives mid-turn waits
+    and runs as the next turn, because `codex exec` can't take input while it works. Codex has no
+    `--append-system-prompt`, so the factory instructions are prepended to the first prompt.
+    """
+
+    program: list[str]
+    cwd: Path
+    instructions: str
+    model: str | None = None
+    sandbox: str = "workspace-write"
+    thread_id_of: Callable[[str], str | None] | None = None  # default: bridge.parsers.codex.thread_id
+
+    harness: Harness = Harness.CODEX
+    cumulative_usage: bool = False  # each `turn.completed` reports that turn only
+    guard_log: Path | None = None
+    thread_id: str | None = field(default=None, init=False)
+    _out: asyncio.Queue[Item] | None = field(default=None, init=False, repr=False)
+    _proc: asyncio.subprocess.Process | None = field(default=None, init=False, repr=False)
+    _busy: bool = field(default=False, init=False, repr=False)
+    _queued: deque[str] = field(default_factory=deque, init=False, repr=False)
+    _closing: bool = field(default=False, init=False, repr=False)
+    _stopping: bool = field(default=False, init=False, repr=False)
+    _tasks: list[asyncio.Task[None]] = field(default_factory=list, init=False, repr=False)
+
+    @property
+    def returncode(self) -> int | None:
+        return self._proc.returncode if self._proc is not None else None
+
+    def command(self) -> list[str]:
+        model = ["-m", self.model] if self.model else []
+        if self.thread_id is not None:
+            return [
+                *self.program,
+                "exec",
+                "resume",
+                "--json",
+                "--skip-git-repo-check",
+                *model,
+                self.thread_id,
+                "-",
+            ]
+        return [
+            *self.program,
+            "exec",
+            "--json",
+            "--skip-git-repo-check",
+            "-s",
+            self.sandbox,
+            *model,
+            "-C",
+            str(self.cwd),
+            "-",
+        ]
+
+    async def start(self, prompt: str, out: asyncio.Queue[Item]) -> None:
+        if self.thread_id_of is None:
+            from bridge.parsers import codex
+
+            self.thread_id_of = codex.thread_id
+        self._out = out
+        await self._turn(f"{self.instructions.rstrip()}\n\n# Task\n\n{prompt}", first=True)
+
+    async def _turn(self, text: str, *, first: bool = False) -> None:
+        """Start one turn. Raises OSError only for the first one (the bridge reports it)."""
+        assert self._out is not None
+        self._busy = True
+        try:
+            proc = await _spawn(self.command(), self.cwd, dict(os.environ), stdin=asyncio.subprocess.PIPE)
+        except OSError as error:
+            self._busy = False
+            if first:
+                raise
+            await self._out.put(TurnEnd("", error=f"could not start codex: {error}"))
+            return
+        self._proc = proc
+        assert proc.stdin is not None
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            proc.stdin.write(text.encode())
+            await proc.stdin.drain()
+        proc.stdin.close()
+        self._tasks.append(asyncio.create_task(self._pump(proc)))
+
+    async def _pump(self, proc: asyncio.subprocess.Process) -> None:
+        out = self._out
+        assert out is not None and proc.stdout is not None and proc.stderr is not None
+        tail: deque[str] = deque(maxlen=STDERR_TAIL_LINES)
+        stderr = asyncio.create_task(_collect_tail(proc.stderr, tail))
+        final: str | None = None
+        last: str | None = None
+        completed = False
+        failure: str | None = None
+        async for line in _read_lines(proc.stdout):
+            await out.put(Line(line))
+            with contextlib.suppress(Exception):
+                if (found := self.thread_id_of(line) if self.thread_id_of else None) is not None:
+                    self.thread_id = found
+            data = _json(line)
+            kind = data.get("type")
+            item = data.get("item") if isinstance(data.get("item"), dict) else {}
+            if kind == "item.completed" and item.get("type") == "agent_message":
+                last = str(item.get("text") or "")
+                if item.get("phase") == "final_answer":
+                    final = last
+            elif kind == "turn.completed":
+                completed = True
+            elif kind in ("turn.failed", "error"):
+                detail = data.get("error") if isinstance(data.get("error"), dict) else data
+                failure = str(detail.get("message") or kind)
+        await stderr
+        code = await proc.wait()
+        if self._stopping:
+            self._busy = False
+            await out.put(Exited(code, "\n".join(tail)))
+            return
+        error = None
+        if not completed or code != 0 or failure is not None:
+            why = failure or "\n".join(tail).strip() or "(no stderr)"
+            error = f"Codex turn failed (exit code {code}):\n{why}"
+        text = final if final is not None else (last or "")
+        if self._queued and not self._closing:
+            await out.put(TurnEnd(text, error=error, continuing=True))
+            await self._turn(self._queued.popleft())
+            return
+        self._busy = False
+        await out.put(TurnEnd(text, error=error))
+        if self._closing:
+            await out.put(Exited(code, "\n".join(tail)))
+
+    async def send(self, text: str) -> None:
+        if self._busy:
+            self._queued.append(text)
+        else:
+            await self._turn(text)
+
+    async def close_input(self) -> None:
+        self._closing = True
+        if not self._busy and self._out is not None:
+            await self._out.put(Exited(0))
+
+    async def stop(self) -> None:
+        self._stopping = True
+        self._queued.clear()
+        if self._busy and self._proc is not None:
+            self._tasks.append(asyncio.create_task(_terminate(self._proc, 0)))
+        elif self._out is not None:
+            await self._out.put(Exited(0))
+
+    async def aclose(self) -> None:
+        if self._proc is not None and self._proc.returncode is None:
+            await _terminate(self._proc, 0)
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+
+
 # --- delivery to the server ---
 
 
@@ -914,6 +1084,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _make_driver(args: argparse.Namespace, cwd: Path, root: Path, scratch: Path) -> Driver:
     instructions = build_instructions(root)
+    if args.harness == Harness.CODEX:
+        return CodexDriver(program=[args.codex_bin], cwd=cwd, instructions=instructions, model=args.model)
     return ClaudeDriver(
         program=[args.claude_bin],
         cwd=cwd,
@@ -927,8 +1099,10 @@ def _make_driver(args: argparse.Namespace, cwd: Path, root: Path, scratch: Path)
 
 
 def _parsers(harness: Harness) -> tuple[ParseLine, ParseUsage]:
-    from bridge.parsers import claude_code
+    from bridge.parsers import claude_code, codex
 
+    if harness is Harness.CODEX:
+        return codex.parse_line, codex.parse_usage
     return claude_code.parse_line, claude_code.parse_usage
 
 
@@ -959,7 +1133,7 @@ async def main_async(args: argparse.Namespace) -> int:
         driver = _make_driver(args, cwd, root, scratch)
         if args.dry_run:
             print(run.model_dump_json(indent=2))
-            if isinstance(driver, ClaudeDriver):
+            if isinstance(driver, ClaudeDriver | CodexDriver):
                 print(shlex.join(driver.command()))
             return 0
         parse_line, parse_usage = _parsers(harness)
