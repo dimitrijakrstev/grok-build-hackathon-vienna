@@ -67,41 +67,41 @@ export function HarnessBadge({ harness }: { harness: Harness }) {
   return <span className="badge bg-card">{HARNESS[harness]}</span>;
 }
 
-const BADGE_STYLE: Record<Badge, string> = {
-  LIVE: "border-ink bg-ink text-white",
-  "VIEW ONLY": "border-line-strong bg-hover text-ink-2",
-  REPLAY: "border-ink bg-card text-ink",
+const BADGE: Record<Badge, { label: string; style: string; title: string }> = {
+  LIVE: { label: "Live", style: "badge-green", title: "Connected live: you can answer and message this agent" },
+  "VIEW ONLY": { label: "Watch only", style: "bg-hover", title: "You can follow this work, but not message the agent" },
+  REPLAY: { label: "Replay", style: "border-line-strong bg-card text-ink", title: "A recording of earlier work, not live" },
 };
 
 export function ModeBadge({ run }: { run: Run }) {
   const { snapshot } = useFactory();
   const b = runBadge(run, snapshot?.mode ?? "live");
   return (
-    <span className={`badge tracking-wide ${BADGE_STYLE[b]}`}>
-      {b === "LIVE" && <span className="size-2 rounded-full bg-[#4ade80]" />}
-      {b}
+    <span className={`badge ${BADGE[b].style}`} title={BADGE[b].title}>
+      {b === "LIVE" && <span className="size-2 rounded-full bg-green" />}
+      {BADGE[b].label}
     </span>
   );
 }
 
 export function PreventedBadge() {
   return (
-    <span className="badge border-green bg-green font-semibold text-white" title="A factory guardrail blocked a tool call in this run">
+    <span className="badge badge-green" title="Blocked before damage: a safety rule stopped this action">
       <ShieldCheck size={15} /> Prevented
     </span>
   );
 }
 
-/** Passed scorers as a ring. Grey while unscored. */
+/** Passed quality checks as a ring. Grey while unchecked. */
 export function ScoreRing({ scores, size = 34 }: { scores: ScoreResult[]; size?: number }) {
   const total = scores.length;
   const passed = scores.filter((s) => s.passed).length;
   const r = size / 2 - 3;
   const c = 2 * Math.PI * r;
   const color = total === 0 ? "var(--ring-empty)" : passed === total ? "var(--color-green)" : "var(--color-red)";
-  const label = total === 0 ? "Not scored yet" : `${passed} of ${total} scorers passed`;
+  const label = total === 0 ? "Quality not checked yet" : `${passed} of ${total} quality checks passed`;
   return (
-    <span className="relative inline-grid shrink-0 place-items-center" title={label} aria-label={label}>
+    <span className="relative inline-grid shrink-0 place-items-center" role="img" title={label} aria-label={label}>
       <svg width={size} height={size} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ring-track)" strokeWidth={4} />
         {total > 0 && (
@@ -117,7 +117,7 @@ export function ScoreRing({ scores, size = 34 }: { scores: ScoreResult[]; size?:
           />
         )}
       </svg>
-      <span className="absolute text-[15px] leading-none font-semibold" style={{ color: total ? color : "var(--color-ink-3)" }}>
+      <span className="num absolute text-[15px] leading-none font-semibold" style={{ color: total ? color : "var(--color-ink-3)" }}>
         {total ? passed : "–"}
       </span>
     </span>
@@ -135,17 +135,17 @@ export function Modal({ onClose, title, children, wide }: { onClose: () => void;
   // fixed overlay, and a diff row would hand it its monospace font and colour.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-scrim p-6 font-sans text-ink"
+      className="fixed inset-0 z-50 grid place-items-center bg-scrim p-6 font-sans text-ink backdrop-blur-sm"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className={`card rise w-full shadow-xl ${wide ? "max-w-2xl" : "max-w-lg"}`} role="dialog" aria-label={title}>
-        <div className="flex items-center gap-3 border-b border-line px-6 py-4">
-          <h2 className="flex-1 text-lg font-semibold">{title}</h2>
+      <div className={`card rise flex max-h-full w-full flex-col bg-elevated shadow-2xl ${wide ? "max-w-2xl" : "max-w-lg"}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="flex items-center gap-3 px-6 pt-5 pb-1">
+          <h2 className="flex-1 text-xl font-semibold tracking-tight">{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="min-h-0 overflow-y-auto px-6 pt-4 pb-6">{children}</div>
       </div>
     </div>,
     document.body,
@@ -154,9 +154,9 @@ export function Modal({ onClose, title, children, wide }: { onClose: () => void;
 
 export function Empty({ title, hint, icon }: { title: string; hint?: string; icon?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-      {icon && <div className="mb-1 text-ink-3">{icon}</div>}
-      <p className="font-medium text-ink-2">{title}</p>
+    <div className="flex flex-col items-center justify-center gap-1.5 px-6 py-14 text-center">
+      {icon && <div className="mb-2 grid size-12 place-items-center rounded-full bg-hover text-ink-3">{icon}</div>}
+      <p className="card-title">{title}</p>
       {hint && <p className="max-w-sm text-[15px] text-ink-3">{hint}</p>}
     </div>
   );
@@ -174,10 +174,10 @@ export function Spinner({ size = 16 }: { size?: number }) {
 
 export function PageHead({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="flex min-h-[72px] flex-wrap items-center gap-3 border-b border-line px-7 py-3">
+    <header className="flex min-h-[84px] flex-wrap items-center gap-3 border-b border-line px-7 py-4">
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-xl font-semibold tracking-tight">{title}</h1>
-        {sub && <p className="truncate text-[15px] text-ink-3">{sub}</p>}
+        <h1 className="truncate text-[26px] leading-tight font-semibold tracking-tight">{title}</h1>
+        {sub && <p className="mt-0.5 line-clamp-2 text-[15px] text-ink-3">{sub}</p>}
       </div>
       {children}
     </header>

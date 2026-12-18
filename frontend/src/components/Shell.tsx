@@ -1,26 +1,36 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, Check, ChevronsUpDown, Gauge, KanbanSquare, ListTree, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, Sun, UserRound, WifiOff } from "lucide-react";
+import { BookOpen, Check, ChartColumn, ChevronsUpDown, Folder, Gauge, KanbanSquare, LayoutDashboard, ListTree, Moon, PanelLeftClose, PanelLeftOpen, Plus, SlidersHorizontal, Sparkles, Sun, Trophy, UserRound, WifiOff } from "lucide-react";
 import { usd } from "@/lib/format";
+import { addProject, DEFAULT_PROJECT, EMPTY_PROJECTS, selectProject, useProjects, type Project } from "@/lib/projects";
 import { useFactory, useIsClient, type Connection } from "@/lib/useFactory";
 import { Avatar, ImploaMark, Skeleton, Spinner } from "./ui";
 
 const NAV = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/", label: "Board", icon: KanbanSquare },
-  { href: "/runs", label: "Runs", icon: ListTree },
-  { href: "/scorers", label: "Scorers", icon: Gauge },
-  { href: "/self-improvement", label: "Self-improvement", icon: Sparkles },
-  { href: "/factory", label: "Factory", icon: Boxes },
+  { href: "/runs", label: "Activity", icon: ListTree },
+  { href: "/scorers", label: "Quality Checks", icon: Gauge },
+  { href: "/self-improvement", label: "Auto-Fixes", icon: Sparkles },
+  { href: "/factory", label: "Playbook", icon: BookOpen },
+  { href: "/stats", label: "Spend & Impact", icon: ChartColumn },
+  { href: "/admin", label: "Stage Controls", icon: SlidersHorizontal },
 ] as const;
+
+/** True on the page itself and its sub-pages (/runs/detail), with or without a trailing slash. */
+function isActive(pathname: string, href: string) {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  return path === href || (href !== "/" && path.startsWith(`${href}/`));
+}
 
 const CONN: Record<Connection, { label: string; dot: string }> = {
   live: { label: "Connected", dot: "bg-green dot-live" },
   connecting: { label: "Connecting…", dot: "bg-amber" },
-  disconnected: { label: "Disconnected", dot: "bg-red" },
-  fixtures: { label: "Dev fixtures", dot: "bg-ink-3" },
+  disconnected: { label: "Offline", dot: "bg-red" },
+  fixtures: { label: "Sample data", dot: "bg-ink-3" },
 };
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -46,27 +56,28 @@ export function Shell({ children }: { children: ReactNode }) {
           <ImploaMark size={32} />
           <span className="sidebar-label group-data-[collapsed]/shell:hidden">Imploa Factory</span>
         </Link>
-        <nav className="flex flex-col gap-1">
+        <nav aria-label="Main" className="-mx-1 flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1">
           {NAV.map(({ href, label, icon: Icon }) => {
-            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            const active = isActive(pathname, href);
             const n = counts[href] ?? 0;
             return (
               <Link
                 key={href}
                 href={href}
                 title={label}
-                className={`flex h-11 items-center gap-3 rounded-xl px-3 text-base transition-colors group-data-[collapsed]/shell:justify-center ${
+                aria-current={active ? "page" : undefined}
+                className={`flex h-10 shrink-0 items-center gap-3 rounded-xl px-3 text-base transition-colors group-data-[collapsed]/shell:justify-center ${
                   active ? "bg-card font-semibold shadow-[0_0_0_1px_var(--color-line)]" : "text-ink-2 hover:bg-hover"
                 }`}
               >
-                <Icon size={19} className="shrink-0" />
+                <Icon size={19} className={`shrink-0 ${active ? "text-blue" : ""}`} />
                 <span className="sidebar-label flex-1 group-data-[collapsed]/shell:hidden">{label}</span>
                 {n > 0 && (
                   <span
-                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold sidebar-label group-data-[collapsed]/shell:hidden ${
-                      href === "/" ? "bg-amber-bg text-amber" : "bg-ink text-white"
+                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold tabular-nums sidebar-label group-data-[collapsed]/shell:hidden ${
+                      href === "/" ? "bg-amber-bg text-amber" : "bg-blue-bg text-blue"
                     }`}
-                    title={href === "/" ? `${n} waiting for input` : `${n} to review`}
+                    title={href === "/" ? `${n} waiting for an answer` : `${n} to review`}
                   >
                     {n}
                   </span>
@@ -75,7 +86,7 @@ export function Shell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-        <div className="flex-1" />
+        <div className="min-h-2 flex-1" />
         <Footer collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
       </aside>
 
@@ -100,20 +111,31 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-/** Global strips: REPLAY on everything, lost connection. */
+/** Global strips: replay on everything, another project selected, lost connection. */
 function StatusStrip() {
   const { snapshot, connection } = useFactory();
+  const { selected } = useProjects();
   if (!snapshot) return null;
   return (
     <>
       {snapshot.mode === "replay" && (
-        <div className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-[15px] font-semibold tracking-wide text-white">
-          REPLAY · a recorded stream from earlier today, not live
+        <div className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-[15px] font-semibold text-white">
+          Replay: a recording from earlier today, not live
+        </div>
+      )}
+      {selected.id !== DEFAULT_PROJECT.id && (
+        <div className="flex flex-wrap items-center justify-center gap-x-3 border-b border-line bg-blue-bg px-4 py-2 text-[15px] text-ink-2">
+          <span>
+            You are in <strong className="font-semibold text-ink">{selected.name}</strong>. It shows only tasks you add here.
+          </span>
+          <button type="button" className="font-semibold text-blue hover:underline" onClick={() => selectProject(DEFAULT_PROJECT.id)}>
+            Show the team&apos;s work
+          </button>
         </div>
       )}
       {connection === "disconnected" && (
         <div className="flex items-center justify-center gap-2 bg-red-bg px-4 py-2 text-[15px] font-medium text-red">
-          <WifiOff size={16} /> Lost the server. Showing the last state; reconnecting…
+          <WifiOff size={16} /> Connection lost. Showing the latest saved view while we reconnect…
         </div>
       )}
     </>
@@ -174,16 +196,132 @@ function ThemeToggle() {
   );
 }
 
-const MENU = [
-  { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
-  { href: "/stats", label: "My Stats", icon: BarChart3 },
-] as const;
+function projectHint(p: Project) {
+  if (p.id === DEFAULT_PROJECT.id) return "All of the team's work";
+  return EMPTY_PROJECTS.some((x) => x.id === p.id) ? "Empty example" : "Only on this laptop";
+}
 
-/** Sidebar footer: connection dot, Grok spend, presence avatars and teammate switcher. */
+/** Chooses which project every screen shows. */
+function ProjectSwitcher() {
+  const { projects, selected } = useProjects();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const SelectedIcon = selected.icon === "trophy" ? Trophy : Folder;
+
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  const onArrow = (e: ReactKeyboardEvent<HTMLUListElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = [...e.currentTarget.querySelectorAll("button")];
+    const i = items.findIndex((x) => x === document.activeElement);
+    items.at((i + (e.key === "ArrowDown" ? 1 : -1)) % items.length)?.focus();
+  };
+
+  return (
+    <div
+      ref={box}
+      className="relative flex group-data-[collapsed]/shell:justify-center"
+      onBlur={(e) => e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-card px-2.5 py-2 text-left transition-colors hover:bg-hover group-data-[collapsed]/shell:size-9 group-data-[collapsed]/shell:justify-center group-data-[collapsed]/shell:p-0"
+        onClick={() => setOpen(!open)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Project: ${selected.name}`}
+        title={`Project: ${selected.name}`}
+      >
+        <SelectedIcon size={18} className="shrink-0 text-blue" />
+        <span className="min-w-0 flex-1 text-[15px] leading-tight font-medium text-pretty group-data-[collapsed]/shell:hidden">{selected.name}</span>
+        <ChevronsUpDown size={16} className="shrink-0 text-ink-3 group-data-[collapsed]/shell:hidden" />
+      </button>
+
+      {open && (
+        <div role="dialog" aria-label="Choose a project" className="card rise absolute bottom-full left-0 z-40 mb-2 w-76 bg-elevated p-1.5 shadow-xl">
+          <p className="px-2.5 pt-1.5 pb-1 text-[15px] font-medium text-ink-3">Projects</p>
+          <ul className="max-h-72 overflow-y-auto" onKeyDown={onArrow}>
+            {projects.map((p) => {
+              const active = p.id === selected.id;
+              const Icon = p.icon === "trophy" ? Trophy : Folder;
+              return (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    autoFocus={active}
+                    aria-current={active || undefined}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[15px] transition-colors hover:bg-hover ${active ? "bg-hover font-semibold" : ""}`}
+                    onClick={() => {
+                      selectProject(p.id);
+                      close();
+                    }}
+                  >
+                    <Icon size={18} className={`shrink-0 ${active ? "text-blue" : "text-ink-3"}`} />
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block truncate">{p.name}</span>
+                      <span className="block truncate font-normal text-ink-3">{projectHint(p)}</span>
+                    </span>
+                    {active && <Check size={17} className="shrink-0 text-blue" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <form
+            className="mt-1 flex items-center gap-2 border-t border-line p-1.5 pt-2.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!draft.trim()) return;
+              addProject(draft);
+              setDraft("");
+              close();
+            }}
+          >
+            <input
+              className="field h-9 min-w-0 px-3 py-0 text-[15px]"
+              value={draft}
+              maxLength={60}
+              placeholder="New project name"
+              aria-label="New project name"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button type="submit" className="btn btn-sm" disabled={!draft.trim()}>
+              <Plus size={16} /> Add
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Sidebar footer: connection dot, Grok spend, presence avatars, project and teammate switchers. */
 function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { snapshot, connection, me, setMe, pickerOpen, setPickerOpen } = useFactory();
   const box = useRef<HTMLDivElement>(null);
-  const pathname = usePathname();
   const c = CONN[connection];
   const teammates = snapshot?.teammates ?? [];
   const current = teammates.find((t) => t.id === me) ?? null;
@@ -202,7 +340,7 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
   }, [pickerOpen, setPickerOpen]);
 
   return (
-    <div ref={box} className="relative flex flex-col gap-2.5 pt-3">
+    <div className="flex flex-col gap-2.5 pt-3">
       <div className="flex items-center gap-1 group-data-[collapsed]/shell:flex-col">
         <button
           className="icon-btn size-8 text-ink-3 hover:text-ink"
@@ -216,12 +354,12 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
       </div>
       <div className="flex flex-col gap-2 px-2 group-data-[collapsed]/shell:hidden">
         <div className="flex items-center justify-between gap-2 text-[15px]">
-          <span className="flex items-center gap-2 text-ink-2">
+          <span className="flex items-center gap-2 whitespace-nowrap text-ink-2">
             <span className={`size-2.5 shrink-0 rounded-full ${c.dot}`} />
             {c.label}
           </span>
           {snapshot && (
-            <span className="text-ink-3 tabular-nums" title="Total Grok spend on this server">
+            <span className="whitespace-nowrap text-ink-3 tabular-nums" title="What Grok has cost so far in this project">
               Grok {usd(snapshot.grok_spend_usd)}
             </span>
           )}
@@ -245,7 +383,10 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
         )}
       </div>
 
-      <div className="flex group-data-[collapsed]/shell:justify-center">
+      <ProjectSwitcher />
+
+      {/* The teammate menu anchors here, so it opens right above its own button. */}
+      <div ref={box} className="relative flex group-data-[collapsed]/shell:justify-center">
         <button
           type="button"
           className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors group-data-[collapsed]/shell:w-auto group-data-[collapsed]/shell:rounded-full group-data-[collapsed]/shell:border-transparent group-data-[collapsed]/shell:bg-transparent group-data-[collapsed]/shell:p-0 ${
@@ -256,7 +397,7 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
           onClick={() => setPickerOpen(!pickerOpen)}
           aria-haspopup="menu"
           aria-expanded={pickerOpen}
-          title={current ? `${current.name} · ${c.label}` : `Pick teammate · ${c.label}`}
+          title={current ? `${current.name} · ${c.label}` : `Choose your name · ${c.label}`}
         >
           <span className="relative shrink-0">
             {current ? (
@@ -270,22 +411,21 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
           </span>
           <span className="min-w-0 flex-1 leading-tight group-data-[collapsed]/shell:hidden">
             <span className="block truncate text-[15px] font-semibold text-ink">
-              {current ? current.name : "Pick teammate"}
+              {current ? current.name : "Choose your name"}
             </span>
             <span className={`block truncate text-[15px] ${current ? "text-ink-3" : "text-amber"}`}>
-              {current ? current.role : "Choose who you are"}
+              {current ? current.role : "Select who you are"}
             </span>
           </span>
           <ChevronsUpDown size={16} className={`shrink-0 group-data-[collapsed]/shell:hidden ${current ? "text-ink-3" : "text-amber"}`} />
         </button>
-      </div>
 
       {pickerOpen && (
-        <div role="menu" className="card rise absolute bottom-full left-0 z-40 mb-2 w-full min-w-60 p-1.5 shadow-xl">
+        <div role="menu" className="card rise absolute bottom-full left-0 z-40 mb-2 w-full min-w-60 bg-elevated p-1.5 shadow-xl">
           <div className="pb-1">
-            <p className="px-2.5 pt-1.5 pb-1 text-[15px] font-medium text-ink-3">Act as teammate</p>
+            <p className="px-2.5 pt-1.5 pb-1 text-[15px] font-medium text-ink-3">Who are you?</p>
             {teammates.length === 0 ? (
-              <p className="px-2.5 py-2 text-[15px] text-ink-3">Waiting for server…</p>
+              <p className="px-2.5 py-2 text-[15px] text-ink-3">Connecting…</p>
             ) : (
               teammates.map((t) => (
                 <button
@@ -319,22 +459,9 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
               ))
             )}
           </div>
-          <div className="border-t border-line pt-1">
-            {MENU.map(({ href, label, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                role="menuitem"
-                onClick={() => setPickerOpen(false)}
-                className={`flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] hover:bg-hover ${pathname === href ? "font-semibold" : ""}`}
-              >
-                <Icon size={18} className="text-ink-2" />
-                {label}
-              </Link>
-            ))}
-          </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -365,8 +492,7 @@ function NoServer() {
         <WifiOff size={30} className="mx-auto mb-3 text-red" />
         <h2 className="text-lg font-semibold">Can&apos;t reach the server</h2>
         <p className="mt-1 text-[15px] text-ink-3">
-          Trying again every few seconds. Check that the server runs with <code className="font-mono">--host 0.0.0.0</code> and
-          that this laptop is on the same Wi-Fi.
+          Trying again every few seconds. Check that the main laptop is running the app and that this laptop is on the same Wi-Fi.
         </p>
       </div>
     </div>
