@@ -23,7 +23,7 @@ from app.schemas import Evidence, Run, RunEvent, ScoreResult
 MODEL = "grok-4.7"
 MAX_USD = 0.05  # per call (SPEC § 5)
 SESSION_CAP_USD = 3.0  # all judge calls in one server session (SPEC § 5)
-TRANSCRIPT_CHARS = 24_000
+TRANSCRIPT_CHARS = 16_000  # with the repo rules, keeps the prompt near $0.03 of the $0.05
 SKILL_DESC_CHARS = 100
 
 JudgeScorer = Literal["skill_adherence", "unearned_done"]
@@ -102,10 +102,17 @@ class JudgeBudget:
     def __init__(self, cap_usd: float = SESSION_CAP_USD) -> None:
         self.cap_usd = cap_usd
         self.spent_usd = 0.0
+        self.reserved_usd = 0.0
 
-    def check(self) -> None:
-        if self.spent_usd + MAX_USD > self.cap_usd:
+    def reserve(self) -> None:
+        """Check and reserve in one step, no await between, so concurrent calls can't all pass."""
+        if self.spent_usd + self.reserved_usd + MAX_USD > self.cap_usd:
             raise client.SpendCapReached(f"judge session cap ${self.cap_usd:.2f} reached")
+        self.reserved_usd += MAX_USD
+
+    def settle(self, cost_usd: float) -> None:
+        self.reserved_usd = max(0.0, self.reserved_usd - MAX_USD)
+        self.spent_usd += cost_usd
 
 
 budget = JudgeBudget()
@@ -124,8 +131,10 @@ def repo_rules() -> str:
     skills = []
     for path in sorted((ROOT / ".claude" / "skills").glob("*/SKILL.md")):
         try:
-            meta = yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1]) or {}
+            meta = yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1])
         except (yaml.YAMLError, IndexError):
+            continue
+        if not isinstance(meta, dict):
             continue
         desc = " ".join(str(meta.get("description", "")).split())[:SKILL_DESC_CHARS]
         skills.append(f"- {meta.get('name', path.parent.name)}: {desc}")
@@ -154,9 +163,10 @@ def parse_judgement(text: str, run: Run, events: list[RunEvent], cost_usd: float
             for q in verdict.evidence
             if q.event_id in by_id and quote_is_real(q.excerpt, by_id[q.event_id])
         ]
-        passed, classification = verdict.passed, verdict.classification
+        passed, score, classification = verdict.passed, verdict.score, verdict.classification
         if not passed and not evidence:
-            passed, classification = True, "judge gave no real quote"
+            # no proof, no failure: an AI verdict without evidence is not shown as one
+            passed, score, classification = True, max(score, 0.5), "judge gave no real quote"
         results.append(
             ScoreResult(
                 id=_score_id(run.id, scorer),
@@ -164,7 +174,7 @@ def parse_judgement(text: str, run: Run, events: list[RunEvent], cost_usd: float
                 scorer=scorer,
                 kind="llm_judge",
                 passed=passed,
-                score=verdict.score,
+                score=score,
                 classification=classification,
                 evidence=evidence,
                 cost_usd=cost_usd / len(SCORERS),
@@ -174,16 +184,20 @@ def parse_judgement(text: str, run: Run, events: list[RunEvent], cost_usd: float
 
 
 async def score(run: Run, events: list[RunEvent]) -> list[ScoreResult]:
-    budget.check()
-    prompt = f"REPO RULES\n{repo_rules()}\n\nTRANSCRIPT\n{render_run(run, events, TRANSCRIPT_CHARS)}"
-    result = await client.respond(
-        MODEL,
-        prompt,
-        instructions=INSTRUCTIONS,
-        max_usd=MAX_USD,
-        json_schema=SCHEMA,
-        reasoning={"effort": "low"},
-        purpose="judge",
-    )
-    budget.spent_usd += result.cost_usd
+    budget.reserve()
+    cost = MAX_USD  # if the call fails we cannot know what it cost; assume the most
+    try:
+        prompt = f"REPO RULES\n{repo_rules()}\n\nTRANSCRIPT\n{render_run(run, events, TRANSCRIPT_CHARS)}"
+        result = await client.respond(
+            MODEL,
+            prompt,
+            instructions=INSTRUCTIONS,
+            max_usd=MAX_USD,
+            json_schema=SCHEMA,
+            reasoning={"effort": "low"},
+            purpose="judge",
+        )
+        cost = result.cost_usd
+    finally:
+        budget.settle(cost)
     return parse_judgement(result.text, run, events, result.cost_usd)

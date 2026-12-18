@@ -209,3 +209,45 @@ def test_agent_md_change_must_keep_front_matter():
     )
     with pytest.raises(ValueError):
         validate_factory_file("guardrail", "factory/agents/implementation/agent.md", "rules: []\n")
+
+
+@pytest.mark.parametrize(
+    ("kind", "path", "content"),
+    [
+        ("guardrail", "factory/guardrails.yaml", "- id: x\n  tool: Bash\n"),  # forgot `rules:`
+        ("guardrail", "factory/guardrails.yaml", "just a string\n"),
+        ("guardrail", "factory/guardrails.yaml", "rules:\n  - just a string\n"),
+        ("agent_md", "factory/agents/implementation/agent.md", "---\njust a string\n---\nbody\n"),
+    ],
+)
+def test_wrongly_shaped_yaml_is_a_value_error_the_model_can_fix(kind, path, content):
+    with pytest.raises(ValueError):
+        validate_factory_file(kind, path, content)
+
+
+async def test_wrongly_shaped_proposal_goes_back_to_the_model_instead_of_crashing(monkeypatch, factory):
+    fake = scripted(
+        [("propose_change", propose("- id: no-env-read\n  tool: Bash\n"))],
+        [("propose_change", propose(guardrails_with_new_rule()))],
+    )
+    monkeypatch.setattr(client, "respond", fake)
+    _, proposal = await run_optimizer(RUNS, EVENTS, SCORES, factory / "factory")
+    assert fake.calls[1]["input"][0]["output"].startswith("error:")
+    assert "no-env-read" in proposal.unified_diff
+
+
+def test_a_guardrail_proposal_must_keep_every_existing_rule():
+    old = (REPO_FACTORY / "guardrails.yaml").read_text(encoding="utf-8")
+    only_new = yaml.safe_dump({"rules": [NEW_RULE]})
+    with pytest.raises(ValueError, match="no-verify-bypass"):
+        validate_factory_file("guardrail", "factory/guardrails.yaml", only_new, old)
+    validate_factory_file("guardrail", "factory/guardrails.yaml", guardrails_with_new_rule(), old)
+
+
+async def test_context_outgrowing_the_budget_ends_in_optimizer_failed(monkeypatch, factory):
+    async def too_big(*args, **kwargs):
+        raise client.BudgetTooSmall("prompt alone leaves no output budget")
+
+    monkeypatch.setattr(client, "respond", too_big)
+    with pytest.raises(OptimizerFailed):
+        await run_optimizer(RUNS, EVENTS, SCORES, factory / "factory")

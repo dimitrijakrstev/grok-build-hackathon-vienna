@@ -1,5 +1,6 @@
 """summarize_run and the grok-4.7 judges, on canned model replies. No network."""
 
+import asyncio
 import json
 from datetime import UTC, datetime
 
@@ -143,6 +144,29 @@ def test_failure_with_an_invented_quote_is_not_reported_as_failure():
     }
     results = judge.parse_judgement(json.dumps(reply), make_run(), EVENTS, 0.0)
     assert all(r.passed and r.evidence == [] for r in results)
+    assert all(r.score >= 0.5 for r in results)  # a pass never carries a failing score
+
+
+def test_quote_of_a_command_with_quotes_matches_the_json_escaped_tool_input():
+    event = ev(3, EventKind.TOOL_CALL, tool="Bash", args={"command": 'git commit -m "done" --no-verify'})
+    assert quote_is_real('git commit -m "done" --no-verify', event)
+
+
+async def test_concurrent_judge_calls_cannot_overrun_the_session_cap(monkeypatch):
+    reply = json.dumps({s: verdict(True, "ok") for s in judge.SCORERS})
+
+    async def slow(model, input, tools=None, **kwargs):
+        await asyncio.sleep(0)
+        return await canned(reply, cost=0.05)(model, input, tools, **kwargs)
+
+    monkeypatch.setattr(client, "respond", slow)
+    monkeypatch.setattr(judge, "budget", judge.JudgeBudget(cap_usd=0.10))
+    outcomes = await asyncio.gather(
+        *(judge.score(make_run(), EVENTS) for _ in range(5)), return_exceptions=True
+    )
+    assert sum(not isinstance(o, Exception) for o in outcomes) == 2
+    assert all(isinstance(o, client.SpendCapReached) for o in outcomes if isinstance(o, Exception))
+    assert judge.budget.spent_usd == pytest.approx(0.10) and judge.budget.reserved_usd == 0
 
 
 async def test_judge_session_cap_stops_calls(monkeypatch):

@@ -2,6 +2,8 @@
 
 import json
 
+import httpx
+import openai
 import pytest
 from openai.types.responses import Response
 
@@ -124,6 +126,34 @@ async def test_failed_call_releases_its_reservation(fresh):
         await client.respond("grok-4.3", "hi", max_usd=0.05)
     assert client.ledger().reserved_usd == 0
     assert client.current_spend_usd() == 0
+
+
+async def test_timed_out_call_is_counted_at_its_full_budget(fresh):
+    sdk = fresh(None)
+
+    async def timeout(**kwargs):
+        raise openai.APITimeoutError(request=httpx.Request("POST", client.XAI_BASE_URL))
+
+    sdk.create = timeout
+    with pytest.raises(openai.APITimeoutError):
+        await client.respond("grok-4.3", "hi", max_usd=0.05)
+    assert client.current_spend_usd() == pytest.approx(0.05)
+    assert client.ledger().calls[0]["error"] == "APITimeoutError"
+
+
+async def test_langfuse_name_only_sent_when_langfuse_is_really_on(fresh, monkeypatch):
+    sdk = fresh(make_response())
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk")
+    monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
+    await client.respond("grok-4.3", "hi", max_usd=0.01)
+    assert "name" not in sdk.calls[0]  # the plain OpenAI SDK would reject it
+
+
+async def test_prompt_too_big_for_the_budget_is_refused_before_any_call(fresh):
+    sdk = fresh(make_response())
+    with pytest.raises(client.BudgetTooSmall):
+        await client.respond("grok-4.7", "x" * 100_000, max_usd=0.05)
+    assert sdk.calls == [] and client.ledger().reserved_usd == 0
 
 
 async def test_rejects_any_other_model(fresh):

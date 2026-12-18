@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import openai
 from dotenv import load_dotenv
 from pydantic import BaseModel
 
@@ -33,12 +34,16 @@ PRICES: dict[str, tuple[float, float, float]] = {
     "grok-4.3": (1.25, 0.20, 2.50),
 }
 DEFAULT_CAP_USD = 10.0
-CHARS_PER_TOKEN = 3  # conservative estimate of prompt size before the call
+CHARS_PER_TOKEN = 2  # conservative: JSON, paths and ids tokenise at ~2-4 chars per token
 MIN_OUTPUT_TOKENS = 256
 
 
 class SpendCapReached(RuntimeError):
     """Raised before a call that could take total Grok spend past the cap."""
+
+
+class BudgetTooSmall(SpendCapReached):
+    """The prompt alone would use up the call's max_usd; no call was made."""
 
 
 class ToolCall(BaseModel):
@@ -111,9 +116,8 @@ _sdk: Any = None
 def ledger() -> Ledger:
     global _ledger
     if _ledger is None:
-        data_dir = Path(os.environ.get("FACTORY_DATA_DIR", REPO_ROOT / "data"))
         cap = float(os.environ.get("GROK_SPEND_CAP_USD", DEFAULT_CAP_USD))
-        _ledger = Ledger(data_dir / "spend.json", cap)
+        _ledger = Ledger(REPO_ROOT / "data" / "spend.json", cap)
     return _ledger
 
 
@@ -121,15 +125,20 @@ def current_spend_usd() -> float:
     return ledger().spent_usd
 
 
+def langfuse_enabled() -> bool:
+    return bool(os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY"))
+
+
 def _make_sdk() -> Any:
     api_key = os.environ.get("XAI_API_KEY")
     if not api_key:
         raise RuntimeError("XAI_API_KEY is not set; add it to .env")
-    if os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY"):
+    if langfuse_enabled():
         from langfuse.openai import AsyncOpenAI
     else:
         from openai import AsyncOpenAI
-    return AsyncOpenAI(api_key=api_key, base_url=XAI_BASE_URL, timeout=120)
+    # No SDK retries: a retried attempt may be billed, but only the last one would reach the ledger.
+    return AsyncOpenAI(api_key=api_key, base_url=XAI_BASE_URL, timeout=120, max_retries=0)
 
 
 def _sdk_client() -> Any:
@@ -147,7 +156,7 @@ def _max_output_tokens(model: str, prompt: list[Any], prior_tokens: int, max_usd
     budget = max_usd - input_usd
     tokens = int(budget * 1e6 / p_out)
     if tokens < MIN_OUTPUT_TOKENS:
-        raise SpendCapReached(f"prompt alone (~${input_usd:.4f}) leaves no output budget in ${max_usd:.4f}")
+        raise BudgetTooSmall(f"prompt alone (~${input_usd:.4f}) leaves no output budget in ${max_usd:.4f}")
     return tokens
 
 
@@ -212,20 +221,49 @@ async def respond(
             kwargs["previous_response_id"] = previous_response_id
         if reasoning:
             kwargs["reasoning"] = reasoning
-        if os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        if langfuse_enabled():
             kwargs["name"] = purpose
-        response = await _sdk_client().responses.create(**kwargs)
+        try:
+            response = await _sdk_client().responses.create(**kwargs)
+        except (openai.APITimeoutError, openai.InternalServerError) as exc:
+            # xAI may have billed a call we never saw finish: count it at its full budget.
+            entry = _entry(model, purpose, None, 0, 0, 0, max_usd, error=type(exc).__name__)
+            raise
         result = _parse(model, response)
-        entry = {
-            "ts": datetime.now(UTC).isoformat(),
-            "model": model,
-            "purpose": purpose,
-            "response_id": result.response_id,
-            "tokens_in": result.tokens_in,
-            "tokens_cached": result.tokens_cached,
-            "tokens_out": result.tokens_out,
-            "cost_usd": result.cost_usd,
-        }
+        entry = _entry(
+            model,
+            purpose,
+            result.response_id,
+            result.tokens_in,
+            result.tokens_cached,
+            result.tokens_out,
+            result.cost_usd,
+        )
         return result
     finally:
         await book.settle(max_usd, entry)
+
+
+def _entry(
+    model: str,
+    purpose: str,
+    response_id: str | None,
+    tokens_in: int,
+    tokens_cached: int,
+    tokens_out: int,
+    usd: float,
+    error: str | None = None,
+) -> dict[str, Any]:
+    entry: dict[str, Any] = {
+        "ts": datetime.now(UTC).isoformat(),
+        "model": model,
+        "purpose": purpose,
+        "response_id": response_id,
+        "tokens_in": tokens_in,
+        "tokens_cached": tokens_cached,
+        "tokens_out": tokens_out,
+        "cost_usd": usd,
+    }
+    if error:
+        entry["error"] = error
+    return entry

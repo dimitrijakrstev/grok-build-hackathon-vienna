@@ -173,8 +173,8 @@ class _Context:
     def propose_change(self, args: ProposeChange) -> Proposal:
         full, repo_path = self.factory_path(args.target_file)
         new = args.new_content if args.new_content.endswith("\n") else args.new_content + "\n"
-        validate_factory_file(args.kind, repo_path, new)
         old = full.read_text(encoding="utf-8") if full.is_file() else None
+        validate_factory_file(args.kind, repo_path, new, old)
         diff = unified_diff(repo_path, old, new)
         if not diff:
             raise ValueError("new_content is identical to the current file")
@@ -194,18 +194,27 @@ class _Context:
 GUARDRAIL_KEYS = {"id", "tool", "pattern", "message"}
 
 
-def validate_factory_file(kind: str, repo_path: str, content: str) -> None:
-    """Reject a proposed file the bridge could not load. Raises ValueError with the reason."""
+def _guardrail_rules(content: str) -> list:
+    try:
+        loaded = yaml.safe_load(content)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"guardrails.yaml is not valid YAML: {exc}") from exc
+    rules = loaded.get("rules") if isinstance(loaded, dict) else None
+    if not isinstance(rules, list) or not rules:
+        raise ValueError("guardrails.yaml needs a mapping with a non-empty `rules:` list")
+    return rules
+
+
+def validate_factory_file(kind: str, repo_path: str, content: str, old: str | None = None) -> None:
+    """Reject a proposed file the bridge could not load, or one that drops an existing guardrail.
+
+    Raises ValueError with the reason, which goes back to the model.
+    """
     name = repo_path.removeprefix("factory/")
     if kind == "guardrail":
         if name != "guardrails.yaml":
             raise ValueError("a guardrail change must target factory/guardrails.yaml")
-        try:
-            rules = (yaml.safe_load(content) or {}).get("rules")
-        except yaml.YAMLError as exc:
-            raise ValueError(f"guardrails.yaml is not valid YAML: {exc}") from exc
-        if not isinstance(rules, list) or not rules:
-            raise ValueError("guardrails.yaml needs a non-empty `rules:` list")
+        rules = _guardrail_rules(content)
         ids = [r.get("id") for r in rules if isinstance(r, dict)]
         if len(ids) != len(rules) or len(set(ids)) != len(ids):
             raise ValueError("every rule must be a mapping with a unique id")
@@ -218,6 +227,10 @@ def validate_factory_file(kind: str, repo_path: str, content: str) -> None:
                 re.compile(rule["pattern"])
             except re.error as exc:
                 raise ValueError(f"rule {rule['id']!r} pattern is not a valid regex: {exc}") from exc
+        if old is not None:
+            dropped = [r.get("id") for r in _guardrail_rules(old) if r not in rules]
+            if dropped:
+                raise ValueError(f"keep every existing rule unchanged; changed or removed: {dropped}")
     elif kind == "agent_md":
         if not re.fullmatch(r"agents/[a-z0-9_-]+/agent\.md", name):
             raise ValueError("an agent_md change must target factory/agents/<role>/agent.md")
@@ -233,9 +246,11 @@ def _front_matter(content: str, required: tuple[str, ...]) -> None:
     if len(parts) != 3 or parts[0].strip():
         raise ValueError("the file must start with YAML front matter between --- lines")
     try:
-        meta = yaml.safe_load(parts[1]) or {}
+        meta = yaml.safe_load(parts[1])
     except yaml.YAMLError as exc:
         raise ValueError(f"front matter is not valid YAML: {exc}") from exc
+    if not isinstance(meta, dict):
+        raise ValueError("front matter must be a YAML mapping")
     missing = [k for k in required if not meta.get(k)]
     if missing or not parts[2].strip():
         raise ValueError(f"front matter needs {list(required)} and a body; missing {missing}")
@@ -283,17 +298,20 @@ async def run_optimizer(
         turn_usd = min(TURN_MAX_USD, MAX_USD - spent)
         if turn_usd < MIN_TURN_USD:
             break
-        result = await client.respond(
-            MODEL,
-            turn_input,
-            TOOLS,
-            max_usd=turn_usd,
-            instructions=INSTRUCTIONS,
-            previous_response_id=previous_id,
-            prior_tokens=prior_tokens,
-            reasoning={"effort": "low"},
-            purpose="optimizer",
-        )
+        try:
+            result = await client.respond(
+                MODEL,
+                turn_input,
+                TOOLS,
+                max_usd=turn_usd,
+                instructions=INSTRUCTIONS,
+                previous_response_id=previous_id,
+                prior_tokens=prior_tokens,
+                reasoning={"effort": "low"},
+                purpose="optimizer",
+            )
+        except client.BudgetTooSmall:
+            break  # the context has outgrown what is left of this run's budget
         spent += result.cost_usd
         previous_id, prior_tokens = result.response_id, result.tokens_in + result.tokens_out
         if not result.tool_calls:

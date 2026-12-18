@@ -15,7 +15,14 @@ from app.grok.client import PRICES
 
 def main() -> None:
     langfuse = Langfuse()
-    existing = {m.model_name for m in langfuse.api.models.list(limit=100).data}
+    existing: set[str] = set()
+    page = 1
+    while True:  # Langfuse ships many built-in models, so read every page
+        batch = langfuse.api.models.list(page=page, limit=100)
+        existing |= {m.model_name for m in batch.data}
+        if page >= batch.meta.total_pages:
+            break
+        page += 1
     for model, (p_in, p_cached, p_out) in PRICES.items():
         if model in existing:
             print(f"{model}: already defined")

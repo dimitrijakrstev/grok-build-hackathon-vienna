@@ -55,7 +55,16 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
+def _plain_body(event: RunEvent) -> str:
+    """Like event_body, but tool-input values as written, not JSON-escaped."""
+    values = [str(v) for v in (event.args or {}).values()]
+    return " ".join(p for p in (event.tool, *values, event.text) if p)
+
+
 def quote_is_real(excerpt: str, event: RunEvent) -> bool:
-    """True when the excerpt really appears in the event (whitespace and case ignored)."""
+    """True when the excerpt really appears in the event (whitespace and case ignored).
+
+    The model sees tool input as JSON, but may quote a command with its quotes unescaped.
+    """
     needle = _norm(excerpt.strip("…").strip())
-    return bool(needle) and needle in _norm(event_body(event))
+    return bool(needle) and any(needle in _norm(body) for body in (event_body(event), _plain_body(event)))

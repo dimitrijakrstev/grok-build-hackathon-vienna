@@ -9,7 +9,7 @@ from app.schemas import Run, RunEvent
 MODEL = "grok-4.3"
 MAX_LEN = 90
 MAX_USD = 0.01
-TRANSCRIPT_CHARS = 12_000
+TRANSCRIPT_CHARS = 8_000
 
 INSTRUCTIONS = (
     "You watch a teammate's coding agent. Write ONE line, at most 80 characters, plain English, "
