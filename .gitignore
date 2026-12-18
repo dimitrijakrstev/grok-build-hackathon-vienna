@@ -5,6 +5,8 @@ data/real/
 # Server state and spend ledger (runtime). Only the reviewed, redacted replay recording is committed.
 data/*
 !data/replay/
+# Backups the recorder makes of earlier recordings: not reviewed, so not committed
+data/replay/demo.*.jsonl
 
 # Secrets
 .env

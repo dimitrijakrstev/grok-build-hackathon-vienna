@@ -90,6 +90,7 @@ cd frontend && pnpm dlx openapi-typescript http://localhost:8000/openapi.json -o
 | POST | `/api/tasks` | `{title, description, assignee_id}` → `Task` |
 | PATCH | `/api/tasks/{id}` | `{status?, assignee_id?, run_id?}` → `Task` |
 | POST | `/api/runs` | `Run` (bridge or backfill registers a session) → `Run` |
+| GET | `/api/runs/{id}/events` | `list[RunEvent]` by `seq`; the run detail loads this, because `Snapshot` carries no events |
 | POST | `/api/runs/{id}/events` | `list[RunEvent]` → `{accepted: int}`; duplicates by `(run_id, seq)` ignored |
 | POST | `/api/runs/{id}/follow_up` | `{text, by}` → forwarded to the bridge as `BridgeCommand` |
 | POST | `/api/questions/{id}/answer` | `{answer, by}` → `Question`; forwarded to the bridge |
