@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import math
+import os
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -32,6 +33,7 @@ from app.schemas import (
     Teammate,
     WsMessage,
 )
+from bridge.redact import is_secret_name, redact_args
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +107,16 @@ def _backup_existing(path: Path) -> Path | None:
     return candidate
 
 
+def _mask_values(data: dict | list, secrets: list[str]) -> None:
+    for key, value in data.items() if isinstance(data, dict) else enumerate(data):
+        if isinstance(value, str):
+            for secret in secrets:
+                value = value.replace(secret, "[REDACTED:secret]")
+            data[key] = value
+        elif isinstance(value, dict | list):
+            _mask_values(value, secrets)
+
+
 class Recorder:
     """Append-only JSONL recorder for a live session. Flushes every line."""
 
@@ -118,10 +130,12 @@ class Recorder:
     ) -> None:
         self._path = Path(path)
         self._clock = clock
-        self._start = clock()
         self._closed = False
 
-        header_line = _Header(snapshot=snapshot, events=events).model_dump_json()
+        self._secrets = sorted(
+            {v for k, v in os.environ.items() if len(v) >= 8 and is_secret_name(k)}, key=len, reverse=True
+        )
+        header_line = self._line(_Header(snapshot=snapshot, events=events))
 
         self._path.parent.mkdir(parents=True, exist_ok=True)
         _backup_existing(self._path)
@@ -134,12 +148,19 @@ class Recorder:
             file_handle.close()
             raise
         self._file: TextIO | None = file_handle
+        self._start = clock()
+
+    def _line(self, model: Model) -> str:
+        data = model.model_dump(mode="json")
+        if self._secrets:
+            _mask_values(data, self._secrets)
+        return json.dumps(redact_args(data), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
     def record(self, message: WsMessage) -> None:
         if self._closed or self._file is None:
             return
         step = RecordedStep(t=self._clock() - self._start, message=message)
-        self._file.write(f"{step.model_dump_json()}\n")
+        self._file.write(f"{self._line(step)}\n")
         self._file.flush()
 
     def close(self) -> None:
@@ -182,6 +203,8 @@ def load_recording(path: Path) -> Recording:
         }
     )
 
+    events = {(e.run_id, e.seq): e for e in header.events}
+    seen = set(events)
     steps: list[RecordedStep] = []
     prev_t: float | None = None
     last_line_no = len(raw_lines)
@@ -224,9 +247,14 @@ def load_recording(path: Path) -> Recording:
             )
 
         prev_t = step.t
+        if isinstance(payload, RunEvent):
+            key = (payload.run_id, payload.seq)
+            if key in seen:
+                continue
+            seen.add(key)
         steps.append(step)
 
-    return Recording(snapshot=snapshot, events=header.events, steps=steps)
+    return Recording(snapshot=snapshot, events=list(events.values()), steps=steps)
 
 
 async def play(

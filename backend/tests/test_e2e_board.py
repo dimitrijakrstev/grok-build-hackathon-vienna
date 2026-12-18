@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from pathlib import Path
 
 import httpx
 from websockets.sync.client import connect
@@ -126,3 +127,31 @@ def test_answer_survives_disconnect_restart_and_replay(tmp_path):
             assert time.monotonic() < deadline, "recorded event never replayed"
             time.sleep(0.01)
         assert http.post("runs/r/events", json=[event]).status_code == 409
+
+
+def test_stage_preflight_checks_real_socket_and_handles_missing_recording(tmp_path, monkeypatch):
+    gh = tmp_path / "gh"
+    gh.write_text('#!/bin/sh\necho private-output\ntest "$1 $2" = "auth status"\n')
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    script = Path(__file__).resolve().parents[2] / "scripts/preflight.py"
+    recording = tmp_path / "recording.jsonl"
+    with server(tmp_path, "live") as (http, _):
+        base = str(http.base_url).removesuffix("/api/")
+        args = [
+            sys.executable,
+            str(script),
+            "--backend",
+            base,
+            "--frontend",
+            base + "/api/snapshot",
+            "--recording",
+            str(recording),
+        ]
+        check = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        assert check.returncode == 0, check.stderr + check.stdout
+        assert check.stdout.count("PASS") == 4 and "WARN" in check.stdout
+        assert "private-output" not in check.stdout + check.stderr
+    gh.write_text("#!/bin/sh\nexit 1\n")
+    check = subprocess.run(args, capture_output=True, text=True, timeout=10)
+    assert check.returncode == 1 and check.stdout.count("FAIL") == 4

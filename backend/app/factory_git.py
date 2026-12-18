@@ -26,6 +26,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from app.schemas import FactoryFile, Proposal
+from bridge.redact import redact_text
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ LOCAL_TIMEOUT_S = 30
 NETWORK_TIMEOUT_S = 60
 COMMIT_TIMEOUT_S = 180  # the first run of the pre-commit hooks installs their environments
 TITLE_MAX = 72
+CO_AUTHOR = "Co-Authored-By: Grok 4.7 <noreply@x.ai>"
 
 # Fetches and worktree changes in one clone contend for git's ref locks.
 _lock = threading.Lock()
@@ -58,6 +60,7 @@ class _ChangedFile(BaseModel):
 
 
 class _PullRequestDetail(_PullRequest):
+    baseRefName: str = "main"
     headRefName: str
     headRefOid: str
     files: list[_ChangedFile]
@@ -75,22 +78,24 @@ _PullRequests = TypeAdapter(list[_PullRequest])
 
 def open_pr(proposal: Proposal, *, repo: Path = REPO_ROOT) -> Proposal:
     """Open the pull request for `proposal`, or return the one a previous attempt opened."""
+    _path_level(proposal.target_file)
     branch = _branch_name(proposal)
     patches, strip = _parse_diff(proposal.unified_diff)
     with _lock:
         slug = _github_slug(repo)
         pr = _find_pr(repo, slug, branch)
         if pr is None:
-            _fetch(repo, "main")
             if _git(repo, "ls-remote", "--heads", "origin", f"refs/heads/{branch}", network=True).strip():
                 # A previous attempt pushed the branch but did not get as far as the PR.
-                _fetch(repo, branch)
-                _check_changes(_git(repo, *_RAW_DIFF, f"{MAIN}...refs/remotes/origin/{branch}"))
+                _verify_branch(repo, branch, patches, strip)
             else:
+                _fetch(repo, "main")
                 _push_fix(repo, proposal, branch, patches, strip)
             pr = _create_pr(repo, slug, branch, proposal)
         elif pr.state == "CLOSED":
             raise FactoryGitError(f"PR #{pr.number} for this proposal was closed without merging; reopen it")
+        elif pr.state == "OPEN":
+            _verify_branch(repo, branch, patches, strip, _view_pr(repo, slug, pr.number).headRefOid)
     return proposal.model_copy(
         update={"branch": branch, "pr_number": pr.number, "pr_url": pr.url, "status": "needs_review"}
     )
@@ -103,6 +108,7 @@ def merge_pr(proposal: Proposal, *, repo: Path = REPO_ROOT) -> Proposal:
     """
     if proposal.pr_number is None:
         raise FactoryGitError("this proposal has no pull request to merge")
+    _path_level(proposal.target_file)
     branch = _branch_name(proposal)
     with _lock:
         slug = _github_slug(repo)
@@ -112,7 +118,7 @@ def merge_pr(proposal: Proposal, *, repo: Path = REPO_ROOT) -> Proposal:
         if pr.state == "CLOSED":
             raise FactoryGitError(f"PR #{pr.number} was closed without merging; reopen it first")
         if pr.state == "OPEN":
-            _merge(repo, slug, pr)
+            _merge(repo, slug, pr, proposal)
         try:
             _sync_factory(repo)
         except (FactoryGitError, OSError) as error:
@@ -239,6 +245,24 @@ def _check_changes(raw: str) -> None:
 # --- commit and push ---
 
 
+def _verify_branch(
+    repo: Path, branch: str, patches: list[str], strip: int, expected_head: str | None = None
+) -> None:
+    """Compare Git trees at the original fork point, even when main advanced during review."""
+    _fetch(repo, "main", branch)
+    head = _git(repo, "rev-parse", f"refs/remotes/origin/{branch}").strip()
+    if expected_head is not None and head != expected_head:
+        raise FactoryGitError(f"{branch} changed during review. Refresh the PR and retry.")
+    base = _git(repo, "merge-base", MAIN, head).strip()
+    _check_changes(_git(repo, *_RAW_DIFF, base, head))
+    with tempfile.TemporaryDirectory(prefix="factory-review-") as tmp:
+        env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        _git(repo, "read-tree", base, env=env)
+        _apply(repo, Path(tmp), patches, strip, env=env)
+        if _git(repo, *_RAW_DIFF, "--cached", head, env=env):
+            raise FactoryGitError(f"{branch} differs from the proposed patch. Review the PR on GitHub.")
+
+
 def _push_fix(repo: Path, proposal: Proposal, branch: str, patches: list[str], strip: int) -> None:
     with _temporary_worktree(repo) as (tree, scratch):
         _apply(tree, scratch, patches, strip)
@@ -247,7 +271,7 @@ def _push_fix(repo: Path, proposal: Proposal, branch: str, patches: list[str], s
             scratch / "message",
             f"{_title(proposal)}\n\n"
             f"Proposed by the factory optimizer (proposal {proposal.id}).\n\n"
-            "Co-Authored-By: Grok 4.7 <noreply@x.ai>\n",
+            f"{CO_AUTHOR}\n",
         )
         commit = ["git", "commit", "--quiet", "-F", str(message)]
         if _run(commit, cwd=tree, timeout=COMMIT_TIMEOUT_S, check=False).returncode != 0:
@@ -274,11 +298,14 @@ def _temporary_worktree(repo: Path) -> Iterator[tuple[Path, Path]]:
                 log.warning("could not remove the temporary worktree: %s", error)
 
 
-def _apply(tree: Path, scratch: Path, patches: list[str], strip: int) -> None:
+def _apply(
+    tree: Path, scratch: Path, patches: list[str], strip: int, *, env: dict[str, str] | None = None
+) -> None:
+    mode = "--cached" if env else "--index"
     for patch in patches:
         file = _write(scratch / "fix.patch", patch)
-        argv = ["git", "apply", "--index", "--recount", "--whitespace=fix", f"-p{strip}", str(file)]
-        result = _run(argv, cwd=tree, check=False)
+        argv = ["git", "apply", mode, "--recount", "--whitespace=fix", f"-p{strip}", str(file)]
+        result = _run(argv, cwd=tree, check=False, env=env)
         if result.returncode == 0:
             return
     raise FactoryGitError(f"the diff does not apply to main: {_tail(result.stderr)}")
@@ -300,11 +327,15 @@ def _find_pr(repo: Path, slug: str, branch: str) -> _PullRequest | None:
 
 
 def _view_pr(repo: Path, slug: str, number: int) -> _PullRequestDetail:
-    fields = "number,url,state,isCrossRepository,headRefName,headRefOid,files"
+    fields = "number,url,state,isCrossRepository,baseRefName,headRefName,headRefOid,files"
     try:
-        return _PullRequestDetail.model_validate_json(_gh(repo, slug, "view", str(number), "--json", fields))
+        pr = _PullRequestDetail.model_validate_json(_gh(repo, slug, "view", str(number), "--json", fields))
     except ValidationError as error:
         raise FactoryGitError(f"gh returned unexpected data for PR #{number}") from error
+
+    if pr.baseRefName != "main":
+        raise FactoryGitError(f"PR #{number} must target main. Check its base on GitHub.")
+    return pr
 
 
 def _create_pr(repo: Path, slug: str, branch: str, proposal: Proposal) -> _PullRequest:
@@ -324,15 +355,31 @@ def _create_pr(repo: Path, slug: str, branch: str, proposal: Proposal) -> _PullR
     return _PullRequest(number=int(url[1]), url=url[0], state="OPEN")
 
 
-def _merge(repo: Path, slug: str, pr: _PullRequestDetail) -> None:
+def _merge(repo: Path, slug: str, pr: _PullRequestDetail, proposal: Proposal) -> None:
     outside = [file.path for file in pr.files if not file.path.startswith(f"{FACTORY}/")]
     if outside or not pr.files:
         raise FactoryGitError(f"PR #{pr.number} must change only files under {FACTORY}/; merge it on GitHub")
+    _verify_branch(repo, pr.headRefName, *_parse_diff(proposal.unified_diff), pr.headRefOid)
     try:
-        _gh(repo, slug, "merge", str(pr.number), "--squash", "--match-head-commit", pr.headRefOid)
+        _gh(
+            repo,
+            slug,
+            "merge",
+            str(pr.number),
+            "--squash",
+            "--match-head-commit",
+            pr.headRefOid,
+            "--subject",
+            _title(proposal),
+            "--body",
+            CO_AUTHOR,
+        )
     except FactoryGitError:
         if _view_pr(repo, slug, pr.number).state != "MERGED":
             raise
+    else:
+        if _view_pr(repo, slug, pr.number).state != "MERGED":
+            raise FactoryGitError(f"PR #{pr.number} merge pending. Check GitHub and retry Apply.")
 
 
 def _github_slug(repo: Path) -> str:
@@ -402,7 +449,7 @@ def _sync_factory(repo: Path) -> None:
             raise FactoryGitError(f"{FACTORY}/ has changes that are not on main, and they were kept")
         head = _run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repo, check=False)
         if head.stdout.strip() == "main":
-            _git(repo, "pull", "--quiet", "--ff-only", "origin", "main", network=True)
+            _git(repo, "merge", "--quiet", "--ff-only", MAIN)
         else:
             _git(repo, "restore", f"--source={MAIN}", "--worktree", "--", FACTORY, env=env)
 
@@ -416,12 +463,12 @@ def _has_unsaved_edits(repo: Path, env: dict[str, str]) -> bool:
     """
     _git(repo, "read-tree", "HEAD", env=env)
     if not (repo / FACTORY).is_dir():
-        return False
+        return bool(_git(repo, "ls-files", "--", FACTORY, env=env))
     _git(repo, "add", "--all", "--", FACTORY, env=env)
     root = _git(repo, "write-tree", env=env).strip()
     on_disk = _run(["git", "rev-parse", "--verify", "--quiet", f"{root}:{FACTORY}"], cwd=repo, check=False)
     if on_disk.returncode != 0:
-        return False  # no files
+        return bool(_git(repo, "ls-tree", "HEAD", "--", FACTORY))
     commits = _git(repo, "log", "--format=%H", MAIN, "--", FACTORY).split()
     saved = _run(
         ["git", "cat-file", "--batch-check=%(objectname)"],
@@ -434,9 +481,9 @@ def _has_unsaved_edits(repo: Path, env: dict[str, str]) -> bool:
 # --- subprocesses ---
 
 
-def _fetch(repo: Path, branch: str) -> None:
-    refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
-    _git(repo, "fetch", "--quiet", "origin", refspec, network=True)
+def _fetch(repo: Path, *branches: str) -> None:
+    refs = [f"+refs/heads/{branch}:refs/remotes/origin/{branch}" for branch in branches]
+    _git(repo, "fetch", "--quiet", "origin", *refs, network=True)
 
 
 def _git(cwd: Path, *args: str, network: bool = False, env: dict[str, str] | None = None) -> str:
@@ -479,6 +526,10 @@ def _run(
     except subprocess.TimeoutExpired as error:
         raise FactoryGitError(f"{name} timed out after {timeout} s") from error
     except OSError as error:
+        if isinstance(error, FileNotFoundError) and argv[0] == "gh":
+            raise FactoryGitError(
+                "Please install GitHub CLI (gh) and run gh auth login on the server."
+            ) from error
         raise FactoryGitError(f"could not run {name}: {error.strerror}") from error
     if check and result.returncode != 0:
         raise FactoryGitError(f"{name} failed: {_tail(result.stderr or result.stdout)}")
@@ -488,7 +539,7 @@ def _run(
 def _tail(output: str) -> str:
     text = re.sub(r"://[^@/\s]+@", "://***@", output.strip())
     text = re.sub(r"\b(?:gh[a-z]_|github_pat_)\w+", "***", text)
-    return text[-400:] or "no error output"
+    return redact_text(text)[-400:] or "no error output"
 
 
 def _write(path: Path, text: str) -> Path:
