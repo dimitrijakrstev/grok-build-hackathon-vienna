@@ -90,14 +90,14 @@ def test_quote_must_really_be_in_the_event():
 # --- summarize_run ----------------------------------------------------------------------------
 
 
-async def test_summary_is_one_clean_line_from_grok_4_3(monkeypatch):
+async def test_summary_is_one_clean_line_from_grok_4_7(monkeypatch):
     fake = canned('"Adding a spend cap to the Grok client; claims tests pass"\nextra line')
     monkeypatch.setattr(client, "respond", fake)
     line = await summarize.summarize_run(make_run(), EVENTS)
     assert line == "Adding a spend cap to the Grok client; claims tests pass"
-    assert fake.calls[0]["model"] == "grok-4.3"
-    assert fake.calls[0]["reasoning"] == {"effort": "none"}
-    assert fake.calls[0]["max_usd"] <= 0.01
+    assert fake.calls[0]["model"] == "grok-4.7"
+    assert "reasoning" not in fake.calls[0]
+    assert fake.calls[0]["max_usd"] <= 0.03
 
 
 def test_summary_is_capped_at_90_chars_and_empty_is_rejected():

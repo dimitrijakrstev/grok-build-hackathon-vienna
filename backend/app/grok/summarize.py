@@ -1,4 +1,4 @@
-"""One plain-English line per run, written by grok-4.3, shown on the board card."""
+"""One plain-English line per run, written by grok-4.7, shown on the board card."""
 
 from __future__ import annotations
 
@@ -6,10 +6,10 @@ from app.grok import client
 from app.grok.transcript import render_run
 from app.schemas import Run, RunEvent
 
-MODEL: client.GrokModel = "grok-4.3"
+MODEL: client.GrokModel = "grok-4.7"
 MAX_LEN = 90
-MAX_USD = 0.01
-TRANSCRIPT_CHARS = 6_000  # fits $0.01 even if every character is non-ASCII
+MAX_USD = 0.03
+TRANSCRIPT_CHARS = 6_000  # fits $0.03 even if every character is non-ASCII
 
 INSTRUCTIONS = (
     "You watch a teammate's coding agent. Write ONE line, at most 80 characters, plain English, "
@@ -39,7 +39,6 @@ async def summarize_run(run: Run, events: list[RunEvent]) -> str:
         render_run(run, events, TRANSCRIPT_CHARS),
         instructions=INSTRUCTIONS,
         max_usd=MAX_USD,
-        reasoning={"effort": "none"},  # grok-4.3 only; a one-liner needs no reasoning tokens
         purpose="summarize_run",
     )
     return clean_line(result.text)
