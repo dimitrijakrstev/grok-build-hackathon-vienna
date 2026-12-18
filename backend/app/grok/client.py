@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 import openai
 from dotenv import load_dotenv
 from pydantic import BaseModel
@@ -90,10 +91,14 @@ def cost_usd(model: str, tokens_in: int, tokens_cached: int, tokens_out: int) ->
 class Ledger:
     """Spend plus in-flight reservations against a cap.
 
-    With a `path`, every settled call is appended to that JSONL file, and the file is re-read
+    With a `path`, every settled call is appended to that JSONL file, and new lines are read
     before each reservation: a restart keeps the total, and two processes in one checkout (the
-    server and a script) both count each other's calls. A call whose line could not be written
-    is still counted, from memory.
+    server and a script) count each other's finished calls. A call whose line could not be
+    written is still counted, from memory.
+
+    Known limits: another process's in-flight reservations are not visible (it can overshoot
+    the cap by what that process has in flight), and appends from two processes are not
+    guaranteed atomic on Windows.
     """
 
     def __init__(self, path: Path | None, cap_usd: float) -> None:
@@ -102,25 +107,37 @@ class Ledger:
         self.reserved_usd = 0.0
         self._lock = asyncio.Lock()
         self.calls: list[dict[str, Any]] = []
-        self._unsaved: list[dict[str, Any]] = []
-        self._load()
+        self._offset = 0  # bytes of `path` already read into `calls`
+        self.refresh()
 
     @property
     def spent_usd(self) -> float:
         return sum(c["cost_usd"] for c in self.calls)
 
-    def _load(self) -> None:
+    def refresh(self) -> None:
+        """Read lines appended to the file since the last read, by any process.
+
+        A last line without its newline is left for later: it is still being written, or was
+        torn by a crash (then the next append ends it and it is skipped as unparseable).
+        """
         if self.path is None or not self.path.exists():
             return
-        saved = []
-        for line in self.path.read_text(encoding="utf-8").splitlines():
-            with contextlib.suppress(json.JSONDecodeError):  # a line torn by a crash mid-write
-                saved.append(json.loads(line))
-        self.calls = [c for c in saved if isinstance(c, dict) and "cost_usd" in c] + self._unsaved
+        with self.path.open("rb") as f:
+            f.seek(self._offset)
+            chunk = f.read()
+        complete, newline, _ = chunk.rpartition(b"\n")
+        if not newline:
+            return
+        self._offset += len(complete) + 1
+        for line in complete.split(b"\n"):
+            with contextlib.suppress(json.JSONDecodeError, UnicodeDecodeError):
+                entry = json.loads(line)
+                if isinstance(entry, dict) and isinstance(entry.get("cost_usd"), int | float):
+                    self.calls.append(entry)
 
     async def reserve(self, usd: float) -> None:
         async with self._lock:
-            self._load()
+            self.refresh()
             if self.spent_usd + self.reserved_usd + usd > self.cap_usd:
                 raise SpendCapReached(
                     f"spend ${self.spent_usd:.4f} + reserved ${self.reserved_usd:.4f} "
@@ -134,33 +151,64 @@ class Ledger:
             self.reserved_usd = max(0.0, self.reserved_usd - reserved_usd)
             if entry is None:
                 return
-            self.calls.append(entry)
             if self.path is None:
+                self.calls.append(entry)
                 return
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                with self.path.open("a", encoding="utf-8") as f:
-                    f.write(json.dumps(entry) + "\n")
+                self._append(self.path, entry)
             except OSError:
                 # Never turn a paid result into an error; keep counting the call from memory.
                 log.exception("could not write %s; the call is still counted", self.path)
-                self._unsaved.append(entry)
+                self.calls.append(entry)
+                return
+            self.refresh()  # picks up this line, and any another process wrote before it
+
+    @staticmethod
+    def _append(path: Path, entry: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("ab+") as f:
+            f.seek(0, os.SEEK_END)
+            if f.tell() > 0:
+                f.seek(-1, os.SEEK_END)
+                torn = f.read(1) != b"\n"  # a crash mid-write: end that line so ours stands alone
+            else:
+                torn = False
+            f.write((b"\n" if torn else b"") + json.dumps(entry).encode("utf-8") + b"\n")
 
 
 _ledger: Ledger | None = None
 _sdk: Any = None
 
 
+def _migrate_legacy_ledger(legacy: Path, current: Path) -> None:
+    """Carry calls from the old data/spend.json into data/spend.jsonl, once."""
+    if current.exists() or not legacy.exists():
+        return
+    try:
+        calls = json.loads(legacy.read_text(encoding="utf-8")).get("calls", [])
+    except (OSError, ValueError, AttributeError):
+        log.exception("could not read the old ledger %s; starting a new one", legacy)
+        return
+    current.parent.mkdir(parents=True, exist_ok=True)
+    tmp = current.with_suffix(".jsonl.tmp")
+    tmp.write_bytes(b"".join(json.dumps(c).encode("utf-8") + b"\n" for c in calls if isinstance(c, dict)))
+    os.replace(tmp, current)
+
+
 def ledger() -> Ledger:
     global _ledger
     if _ledger is None:
         cap = float(os.environ.get("GROK_SPEND_CAP_USD", DEFAULT_CAP_USD))
-        _ledger = Ledger(REPO_ROOT / "data" / "spend.jsonl", cap)
+        data = REPO_ROOT / "data"
+        _migrate_legacy_ledger(data / "spend.json", data / "spend.jsonl")
+        _ledger = Ledger(data / "spend.jsonl", cap)
     return _ledger
 
 
 def current_spend_usd() -> float:
-    return ledger().spent_usd
+    book = ledger()
+    book.refresh()  # include calls another process in this checkout finished
+    return book.spent_usd
 
 
 def langfuse_enabled() -> bool:
@@ -246,8 +294,9 @@ async def respond(
     previous turn's tokens_in + tokens_out as `prior_tokens`, since xAI bills that context again.
 
     Raises without booking: ValueError, BudgetTooSmall, SpendCapReached, RuntimeError (no key),
-    openai.APIStatusError for 4xx/429. Anything else after sending: GrokCallFailed, booked at
-    `max_usd`; a cancelled call is booked at `max_usd` too.
+    openai.APIStatusError for 4xx/429, openai.APIConnectionError when no connection opened.
+    Anything else after sending: GrokCallFailed, booked at `max_usd`; a cancelled call is
+    booked at `max_usd` too.
     """
     if model not in PRICES:
         raise ValueError(f"model {model!r} is not allowed; use grok-4.7 or grok-4.3")
@@ -283,9 +332,13 @@ async def respond(
                 raise  # xAI refused the request (4xx, 429): not billed, not booked
             entry = _entry(model, purpose, None, 0, 0, 0, max_usd, error=type(exc).__name__)
             raise GrokCallFailed(f"{purpose} call failed after sending: {exc}", max_usd) from exc
+        except openai.APIConnectionError as exc:
+            if isinstance(exc.__cause__, httpx.ConnectError | httpx.ConnectTimeout):
+                raise  # no connection was opened, so nothing was sent or billed (venue Wi-Fi down)
+            entry = _entry(model, purpose, None, 0, 0, 0, max_usd, error=type(exc).__name__)
+            raise GrokCallFailed(f"{purpose} call failed after sending: {exc}", max_usd) from exc
         except Exception as exc:
-            # Sent, maybe billed, cost unknown: dropped connection, timeout, unparseable reply.
-            # APIConnectionError also covers a request that never left; overcounting is the safe side.
+            # Sent, maybe billed, cost unknown: dropped connection, read timeout, unparseable reply.
             entry = _entry(model, purpose, None, 0, 0, 0, max_usd, error=type(exc).__name__)
             raise GrokCallFailed(f"{purpose} call failed after sending: {exc}", max_usd) from exc
         except asyncio.CancelledError:

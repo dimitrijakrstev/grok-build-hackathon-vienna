@@ -243,3 +243,59 @@ async def test_a_failed_ledger_write_keeps_the_result_and_the_count(tmp_path, mo
     await book.settle(0.2, {"cost_usd": 0.2})  # no exception
     await book.reserve(0.1)  # re-reads the (missing) file, keeps the unsaved call
     assert book.spent_usd == pytest.approx(0.2)
+
+
+async def test_a_call_settled_after_a_torn_line_still_counts_after_a_restart(tmp_path):
+    path = tmp_path / "spend.jsonl"
+    path.write_bytes(b'{"cost_usd": 1.0}\n{"cost_u')  # a crash mid-write
+    book = client.Ledger(path, cap_usd=10)
+    await book.reserve(2.0)
+    await book.settle(2.0, {"cost_usd": 2.0})
+    await book.reserve(0.1)
+    assert book.spent_usd == pytest.approx(3.0)
+    assert client.Ledger(path, cap_usd=10).spent_usd == pytest.approx(3.0)
+
+
+def test_spend_from_the_old_spend_json_is_carried_over_once(tmp_path):
+    legacy, current = tmp_path / "spend.json", tmp_path / "spend.jsonl"
+    legacy.write_text(json.dumps({"total_usd": 4.0, "calls": [{"cost_usd": 3.0}, {"cost_usd": 1.0}]}))
+    client._migrate_legacy_ledger(legacy, current)
+    assert client.Ledger(current, cap_usd=10).spent_usd == pytest.approx(4.0)
+    current.write_text('{"cost_usd": 5.0}\n')
+    client._migrate_legacy_ledger(legacy, current)  # already migrated: left alone
+    assert client.Ledger(current, cap_usd=10).spent_usd == pytest.approx(5.0)
+
+
+async def test_no_connection_means_nothing_sent_and_nothing_booked(fresh):
+    sdk = fresh(None)
+    request = httpx.Request("POST", client.XAI_BASE_URL)
+
+    async def offline(**kwargs):
+        raise openai.APIConnectionError(request=request) from httpx.ConnectError("refused", request=request)
+
+    sdk.create = offline
+    with pytest.raises(openai.APIConnectionError):
+        await client.respond("grok-4.3", "hi", max_usd=0.05)
+    assert client.current_spend_usd() == 0 and client.ledger().reserved_usd == 0
+
+
+async def test_a_read_timeout_is_booked_because_the_request_was_sent(fresh):
+    sdk = fresh(None)
+    request = httpx.Request("POST", client.XAI_BASE_URL)
+
+    async def slow(**kwargs):
+        raise openai.APITimeoutError(request=request) from httpx.ReadTimeout("slow", request=request)
+
+    sdk.create = slow
+    with pytest.raises(client.GrokCallFailed):
+        await client.respond("grok-4.3", "hi", max_usd=0.05)
+    assert client.current_spend_usd() == pytest.approx(0.05)
+
+
+async def test_board_spend_includes_calls_another_process_finished(tmp_path, monkeypatch):
+    path = tmp_path / "spend.jsonl"
+    monkeypatch.setattr(client, "_ledger", client.Ledger(path, cap_usd=10))
+    script = client.Ledger(path, cap_usd=10)
+    await script.reserve(0.5)
+    await script.settle(0.5, {"cost_usd": 0.5})
+    assert client.current_spend_usd() == pytest.approx(0.5)
