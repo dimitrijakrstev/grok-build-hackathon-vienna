@@ -139,10 +139,11 @@ def _sdk_client() -> Any:
     return _sdk
 
 
-def _max_output_tokens(model: str, input: Any, tools: list[dict[str, Any]] | None, max_usd: float) -> int:
+def _max_output_tokens(model: str, prompt: list[Any], prior_tokens: int, max_usd: float) -> int:
+    """Output tokens that fit in `max_usd` after the prompt, priced as if nothing were cached."""
     p_in, _, p_out = PRICES[model]
-    prompt_chars = len(json.dumps(input, default=str)) + len(json.dumps(tools or []))
-    input_usd = math.ceil(prompt_chars / CHARS_PER_TOKEN) * p_in / 1e6
+    prompt_chars = sum(len(json.dumps(part, default=str)) for part in prompt)
+    input_usd = (math.ceil(prompt_chars / CHARS_PER_TOKEN) + prior_tokens) * p_in / 1e6
     budget = max_usd - input_usd
     tokens = int(budget * 1e6 / p_out)
     if tokens < MIN_OUTPUT_TOKENS:
@@ -181,16 +182,20 @@ async def respond(
     json_schema: dict[str, Any] | None = None,
     previous_response_id: str | None = None,
     reasoning: dict[str, Any] | None = None,
+    prior_tokens: int = 0,
     purpose: str = "grok",
 ) -> GrokResult:
     """One Responses API call, capped at `max_usd` and counted against the global cap.
 
     `json_schema` asks for structured output ({"name": ..., "schema": ...}); the caller still
-    parses `text` into its Pydantic type. `previous_response_id` continues a tool loop.
+    parses `text` into its Pydantic type. `previous_response_id` continues a tool loop; pass the
+    previous turn's tokens_in + tokens_out as `prior_tokens`, since xAI bills that context again.
     """
     if model not in PRICES:
         raise ValueError(f"model {model!r} is not allowed; use grok-4.7 or grok-4.3")
-    max_output_tokens = _max_output_tokens(model, input, tools, max_usd)
+    max_output_tokens = _max_output_tokens(
+        model, [input, tools or [], instructions or ""], prior_tokens, max_usd
+    )
     book = ledger()
     await book.reserve(max_usd)
     entry: dict[str, Any] | None = None
