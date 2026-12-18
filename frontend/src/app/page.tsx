@@ -25,17 +25,15 @@ const COLUMN_EMPTY: Record<TaskStatus, string> = {
 };
 
 export default function BoardPage() {
-  const { snapshot } = useFactory();
+  const { snapshot, patchTask } = useFactory();
   const [creating, setCreating] = useState(false);
-  const [pending, setPending] = useState<{ task: Task; to: TaskStatus } | null>(null);
-  const onDrop = useCallback((task: Task, to: TaskStatus) => setPending({ task, to }), []);
+  const onDrop = useCallback((task: Task, to: TaskStatus) => void patchTask(task.id, { status: to }), [patchTask]);
   const { drag, begin } = useCardDrag(onDrop);
   const overCol = drag?.over ?? null;
   if (!snapshot) return null;
 
   const tasks = snapshot.tasks;
   const live = snapshot.runs.filter((r) => r.status === "running" || r.status === "needs_input").length;
-  const liveRuns = new Set(snapshot.runs.filter((r) => r.mode === "live_bridge").map((r) => r.id));
   const waiting = snapshot.tasks.filter((t) => t.status === "needs_input").length;
 
   return (
@@ -91,7 +89,7 @@ export default function BoardPage() {
                     style={{ height: drag.height }}
                   />
                 ) : (
-                  <TaskCard key={t.id} task={t} onPointerDown={t.run_id && liveRuns.has(t.run_id) ? undefined : (e) => begin(e, t)} />
+                  <TaskCard key={t.id} task={t} onPointerDown={(e) => begin(e, t)} />
                 )
               ))}
               {overCol === col.status && (
@@ -120,36 +118,7 @@ export default function BoardPage() {
         </div>
       )}
       {creating && <NewTaskDialog onClose={() => setCreating(false)} />}
-      {pending && <MoveDialog task={pending.task} to={pending.to} onClose={() => setPending(null)} />}
     </>
-  );
-}
-
-const LABEL = Object.fromEntries(COLUMNS.map((c) => [c.status, c.label])) as Record<TaskStatus, string>;
-
-function MoveDialog({ task, to, onClose }: { task: Task; to: TaskStatus; onClose: () => void }) {
-  const { patchTask } = useFactory();
-  return (
-    <Modal title="Move task" onClose={onClose}>
-      <p className="text-base">
-        Move <b>“{task.title}”</b> to <b>{LABEL[to]}</b>?
-      </p>
-      <div className="mt-6 flex justify-end gap-2">
-        <button className="btn" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          autoFocus
-          className="btn btn-primary"
-          onClick={() => {
-            patchTask(task.id, { status: to });
-            onClose();
-          }}
-        >
-          Move to {LABEL[to]}
-        </button>
-      </div>
-    </Modal>
   );
 }
 
