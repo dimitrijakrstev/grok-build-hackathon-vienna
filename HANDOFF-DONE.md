@@ -21,3 +21,10 @@ Topic changed at kickoff. Created this repo from the prep repo's setup (`nmeskov
 
 - **Outcome:** the factory definition, the xAI client with a spend cap, run summaries, two judges and the optimizer agent are on `main`, tested offline only. Together with the server, 208 tests pass.
 - **Where:** #2 (`e889342`), `backend/app/grok/`, `backend/app/scorers/judge.py`, `backend/app/optimizer/`, `factory/`.
+
+## 2026-12-18 15:10 — bridge merged and the Grok CLI tested (task 02, start of task 07)
+
+- **Outcome:** Dime's bridge, backfill and deterministic scorers are on `main`, with fixes for two blockers and several smaller findings from three review rounds. The spend ledger books every call that was sent. The Grok Build CLI works on Nikola's laptop and can replace the missing API key.
+- **Where:** #32 (contains #25), #29 (contains #27), `backend/bridge/`, `tasks/07-nikola-grok-without-api-key.md`.
+- **Decisions:** the bridge settles an open question when its session ends, because the server ignores `done` and `error` while a question is open. Grok goes in behind `_make_sdk()`, always inside `sandbox-exec`.
+- **Learned:** `grok --tools ""` doesn't remove its tools: Grok still read a file outside its working directory. The CLI offers only `grok-4.7`, and its `input_tokens` leaves out cached tokens. Secrets in agent output often sit behind `grep -n` or `git diff` prefixes, so a redaction pattern must not expect the start of a word.
