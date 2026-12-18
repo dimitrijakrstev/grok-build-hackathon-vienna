@@ -23,6 +23,14 @@
   --color-red: #b91c1c;
   --color-red-bg: #fdeaea;
 
+  --color-note: #fffbea;
+  --color-note-line: #eadfae;
+  --color-attention: #fffdf7;
+  --color-question: #6b3d00;
+  --color-diff-add: #14532d;
+  --color-diff-del: #7f1d1d;
+  --color-scrim: rgb(0 0 0 / 0.25);
+
   /* Nothing on screen goes below 15px. */
   --text-xs: 15px;
   --text-xs--line-height: 1.4;
@@ -30,6 +38,53 @@
   --text-sm--line-height: 1.45;
   --text-base: 16px;
   --text-base--line-height: 1.5;
+}
+
+:root {
+  --ring-track: #ececec;
+  --ring-empty: #d4d4d4;
+  --glow-near: #f0b44c33;
+  --glow-far: #f0b44c1a;
+  --pulse: #15803d55;
+  --pulse-end: #15803d00;
+  --selection: #dfe4e3;
+}
+
+/* Dark theme: the same tokens, other values. Set on <html> by layout.tsx and the sidebar toggle. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #101012;
+  --color-card: #1b1b1f;
+  --color-line: #2e2e34;
+  --color-line-strong: #4a4a52;
+  --color-hover: #26262c;
+  --color-ink: #f4f4f5;
+  --color-ink-2: #d4d4d8;
+  --color-ink-3: #a8a8b1;
+
+  --color-amber: #fbbf24;
+  --color-amber-bg: #3a2a12;
+  --color-amber-line: #a8762a;
+  --color-green: #4ade80;
+  --color-green-bg: #14301f;
+  --color-red: #f87171;
+  --color-red-bg: #3a1616;
+
+  --color-note: #332d1c;
+  --color-note-line: #6b5a32;
+  --color-attention: #221e16;
+  --color-question: #f5dcae;
+  --color-diff-add: #bbf7d0;
+  --color-diff-del: #fecaca;
+  --color-scrim: rgb(0 0 0 / 0.6);
+
+  --ring-track: #3a3a42;
+  --ring-empty: #71717a;
+  --glow-near: #fbbf2433;
+  --glow-far: #fbbf241a;
+  --pulse: #4ade8066;
+  --pulse-end: #4ade8000;
+  --selection: #3b4f6b;
 }
 
 html,
@@ -44,7 +99,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 ::selection {
-  background: #dfe4e3;
+  background: var(--selection);
 }
 
 @layer components {
@@ -87,6 +142,61 @@ body {
   }
 }
 
+.avatar-tile {
+  background: var(--tile);
+}
+
+/* Dark-only fixes. Unlayered on purpose, so they beat the utilities they correct.
+   Ink, green and red turn light in dark mode, so solid fills that carry white text
+   need their own dark value. Empty elements (status dots, bars) keep the light one. */
+html[data-theme="dark"] {
+  .bg-ink:not(:empty),
+  .pill-active {
+    background-color: #3f3f46;
+    color: #ffffff;
+  }
+  .border-ink {
+    border-color: #71717a;
+  }
+  .hover\:bg-ink:hover,
+  .hover\:bg-ink-2:hover {
+    background-color: #52525b;
+  }
+  .btn-primary {
+    background-color: #52525b;
+    border-color: #71717a;
+    color: #ffffff;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: #62626c;
+  }
+  .bg-green.text-white {
+    background-color: #15803d;
+    border-color: #15803d;
+  }
+  .bg-red.text-white {
+    background-color: #b91c1c;
+    border-color: #b91c1c;
+  }
+  .avatar-tile {
+    background: color-mix(in srgb, var(--tile) 32%, #1b1b1f);
+  }
+  option {
+    background-color: var(--color-card);
+    color: var(--color-ink);
+  }
+  /* Literal colours in pages that have no token for them. */
+  [class~="text-[#7f1d1d]"] {
+    color: var(--color-diff-del);
+  }
+  [class~="text-[#14532d]"] {
+    color: var(--color-diff-add);
+  }
+  [class~="hover:bg-[#fcfcfc]"]:hover:not(:target, :has(:target)) {
+    background-color: #202024;
+  }
+}
+
 /* while a board card is dragged */
 body.dragging-card,
 body.dragging-card * {
@@ -100,12 +210,12 @@ body.dragging-card * {
   100% {
     box-shadow:
       0 0 0 1px var(--color-amber-line),
-      0 0 0 4px #f0b44c33;
+      0 0 0 4px var(--glow-near);
   }
   50% {
     box-shadow:
       0 0 0 1px var(--color-amber-line),
-      0 0 0 9px #f0b44c1a;
+      0 0 0 9px var(--glow-far);
   }
 }
 .glow {
@@ -115,13 +225,13 @@ body.dragging-card * {
 
 @keyframes live-pulse {
   0% {
-    box-shadow: 0 0 0 0 #15803d55;
+    box-shadow: 0 0 0 0 var(--pulse);
   }
   70% {
-    box-shadow: 0 0 0 7px #15803d00;
+    box-shadow: 0 0 0 7px var(--pulse-end);
   }
   100% {
-    box-shadow: 0 0 0 0 #15803d00;
+    box-shadow: 0 0 0 0 var(--pulse-end);
   }
 }
 .dot-live {
