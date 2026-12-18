@@ -16,10 +16,10 @@
 ### Usefulness & impact (25%)
 
 - [backend/bridge/redact.py](backend/bridge/redact.py): Redacts secrets and sensitive tokens on the developer's laptop before any session event leaves the machine.
-- [backend/bridge/backfill.py](backend/bridge/backfill.py): Imports local coding-agent transcripts across harnesses (Claude Code, Codex, Grok Build) as `VIEW ONLY` runs.
-- [backend/app/scorers/deterministic.py](backend/app/scorers/deterministic.py): Three fast deterministic scorers run on every finished session (guardrail violations, tool errors, completion hygiene).
+- [backend/bridge/backfill.py](backend/bridge/backfill.py): Imports local coding-agent transcripts from Claude Code and Codex as `VIEW ONLY` runs.
+- [backend/app/scorers/deterministic.py](backend/app/scorers/deterministic.py): Three fast deterministic scorers run on every finished session (`secret_overreach`, `test_tampering`, `edit_loop`).
 - [backend/app/ws.py](backend/app/ws.py): Real-time WebSocket hub syncing board state, presence avatars, questions, answers, and sticky notes across laptops in under 1 second.
-- [frontend/src/app/page.tsx](frontend/src/app/page.tsx): Live team board and executive dashboard showing real teammate runs, `needs input` alerts, presence, and project filtering.
+- [frontend/src/app/page.tsx](frontend/src/app/page.tsx): Live team board showing real teammate runs, `needs input` alerts, presence, and project filtering (executive overview lives at [frontend/src/app/dashboard/page.tsx](frontend/src/app/dashboard/page.tsx)).
 
 ### Use of Grok Build (15%)
 

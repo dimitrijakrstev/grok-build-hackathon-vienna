@@ -2,7 +2,7 @@
 
 ## Status: Shipped & Submission-Ready
 
-- **Latest `main` commit:** `8a1e9ed` — Apple-grade executive UI, simplified copy, dashboard, and project switcher (#59).
+- **Latest `main` commit:** `4210184` — drag any card, full team names, and stats per person (#60), following Apple-grade executive UI and dashboard (#59).
 - **Single-process server:** `./scripts/start.sh` serves the static frontend build, FastAPI REST API, and WebSocket hub on `:8000` from one origin. Health endpoint: `GET /api/health`.
 - **Verified backend tests:** `cd backend && uv run pytest -q` → **1012 passed, 2 skipped**.
 - **Preflight & replay:** `python3 scripts/preflight.py` verifies live health; `FACTORY_MODE=replay ./scripts/start.sh` followed by `curl -X POST http://127.0.0.1:8000/api/replay/restart` runs deterministic Replay Mode with `REPLAY` badges.
