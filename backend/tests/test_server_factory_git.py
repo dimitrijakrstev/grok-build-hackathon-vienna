@@ -12,7 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from app.factory_git import FactoryGitError, list_factory_files, merge_pr, open_pr
+from app.factory_git import (
+    FactoryGitError,
+    LocalSyncFailed,
+    _check_changes,
+    list_factory_files,
+    merge_pr,
+    open_pr,
+)
 from app.schemas import Proposal
 
 SLUG = "acme-test/widgets"
@@ -423,25 +430,59 @@ def test_merge_on_another_branch_updates_only_factory_each_time(world: World) ->
 
 @pytest.mark.parametrize("branch", ["main", "feat/server"])
 @pytest.mark.parametrize("dirty", ["factory/guardrails.yaml", "factory/untracked.md"])
-def test_uncommitted_factory_changes_are_kept(
-    world: World, caplog: pytest.LogCaptureFixture, branch: str, dirty: str
-) -> None:
+def test_uncommitted_factory_changes_are_kept(world: World, branch: str, dirty: str) -> None:
     opened = open_pr(proposal(), repo=world.repo)
     if branch != "main":
         git(world.repo, "checkout", "-q", "-b", branch)
     file = world.write(dirty, "mine\n")
-    assert merge_pr(opened, repo=world.repo).status == "applied"
+    with pytest.raises(LocalSyncFailed, match=r"is merged.*not on main"):
+        merge_pr(opened, repo=world.repo)
     assert file.read_text() == "mine\n"
-    assert "uncommitted changes" in caplog.text
     assert world.at_origin("main") == FIXED
 
 
-def test_failed_local_sync_still_reports_applied(world: World, caplog: pytest.LogCaptureFixture) -> None:
+def test_factory_files_committed_only_on_this_branch_are_kept(world: World) -> None:
     opened = open_pr(proposal(), repo=world.repo)
-    world.write("README.md", "unpushed\n")
-    git(world.repo, "commit", "-q", "-am", "docs: diverge")
+    git(world.repo, "checkout", "-q", "-b", "feat/server")
+    file = world.write("factory/mine.md", "mine\n")
+    git(world.repo, "add", ".")
+    git(world.repo, "commit", "-q", "-m", "feat: mine")
+    with pytest.raises(LocalSyncFailed):
+        merge_pr(opened, repo=world.repo)
+    assert file.read_text() == "mine\n"
+    assert git(world.repo, "status", "--porcelain") == ""
+
+
+def test_merging_again_repairs_a_failed_local_sync(world: World) -> None:
+    opened = open_pr(proposal(), repo=world.repo)
+    world.write("factory/guardrails.yaml", "mine\n")
+    with pytest.raises(LocalSyncFailed):
+        merge_pr(opened, repo=world.repo)
+    git(world.repo, "restore", "factory")
     assert merge_pr(opened, repo=world.repo).status == "applied"
-    assert "was not updated" in caplog.text
+    assert world.rules() == FIXED
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ":100644 100644 a b M\0backend/app/main.py\0",
+        ":100644 100755 a b M\0factory/x\0",
+        ":000000 120000 a b A\0factory/link\0",
+        "",
+    ],
+)
+def test_what_git_staged_is_checked_too(raw: str) -> None:
+    with pytest.raises(FactoryGitError):
+        _check_changes(raw)
+
+
+def test_model_text_cannot_close_issues_or_ping_people(world: World) -> None:
+    text = "Fixes #3, fixes GH-3, closes https://github.com/a/b/issues/3, thanks @someone"
+    open_pr(proposal(title="block reads, fixes #3", problem=text), repo=world.repo)
+    pr = world.prs()[0]
+    for trigger in ("#3", "GH-3", "github.com/a/b", "@someone"):
+        assert trigger not in pr["title"] + pr["body"]
 
 
 def test_merging_twice_is_a_success(world: World) -> None:
@@ -462,6 +503,7 @@ def test_merge_that_landed_despite_an_error_is_a_success(world: World) -> None:
     [
         {"state": "CLOSED"},
         {"headRefName": "feat/other"},
+        {"isCrossRepository": True},
         {"files": [{"path": "factory/x"}, {"path": "backend/app/main.py"}]},
     ],
 )

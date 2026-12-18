@@ -3,8 +3,10 @@
     cd backend && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 Environment: `FACTORY_MODE=replay` plays `data/replay/demo.jsonl` instead of going live.
-`FACTORY_RECORD=<path>` records the live stream into such a file. `FACTORY_DATA_DIR` moves
-the saved state. There is no auth: run it on a trusted network only (ADR 0001).
+`FACTORY_RECORD=<path>` records the live stream into such a file; a relative path starts at
+the repo root. `FACTORY_DATA_DIR` moves the saved state.
+
+There is no auth: run it on a trusted network only (ADR 0001).
 """
 
 from __future__ import annotations
@@ -61,7 +63,7 @@ class Settings:
         return cls(
             data_dir=Path(os.environ.get("FACTORY_DATA_DIR") or REPO_ROOT / "data"),
             replay_file=REPO_ROOT / "data/replay/demo.jsonl" if mode == "replay" else None,
-            record_file=Path(record) if record else None,
+            record_file=REPO_ROOT / record if record else None,
         )
 
 
@@ -113,8 +115,10 @@ async def _running(app: FastAPI, config: Settings) -> AsyncIterator[None]:
     if recording is not None:
         store.start_replay(recording.snapshot, recording.events)
         playing = asyncio.create_task(play(recording, store.replay))
-    elif config.record_file is not None:
-        recorder = Recorder(config.record_file, store.snapshot(), store.all_events())
+    else:
+        if config.record_file is not None:
+            recorder = Recorder(config.record_file, store.snapshot(), store.all_events())
+        jobs.resume()
     try:
         yield
     finally:

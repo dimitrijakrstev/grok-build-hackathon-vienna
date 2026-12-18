@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections import defaultdict
 
 from fastapi import WebSocket
 
@@ -45,16 +44,11 @@ class Hub:
 
 
 class BridgeLinks:
-    """Delivers each run's pending commands to its bridge, in order.
-
-    A command stays pending until it is sent, so an answer given while the bridge is
-    reconnecting arrives once it is back.
-    """
+    """Delivers each run's pending commands to its bridge, in order and at least once."""
 
     def __init__(self, store: Store) -> None:
         self._store = store
         self._links: dict[str, asyncio.Event] = {}
-        self._sending: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     def connected(self, run_id: str) -> bool:
         return run_id in self._links
@@ -68,22 +62,17 @@ class BridgeLinks:
         wake = asyncio.Event()
         replaced = self._links.get(run_id)
         self._links[run_id] = wake
+        self._store.bridge_connected(run_id)
         if replaced is not None:
             replaced.set()
         try:
             while self._links.get(run_id) is wake:
                 wake.clear()
-                pending = self._store.pending_commands.get(run_id)
-                if not pending:
+                command = self._store.next_command(run_id)
+                if command is None:
                     await wake.wait()
-                    continue
-                # A send the replaced connection already started must finish first, or the agent
-                # would get the same message twice.
-                async with self._sending[run_id]:
-                    if self._links.get(run_id) is wake and pending:
-                        command = pending[0]
-                        await socket.send_text(command.model_dump_json())
-                        self._store.command_delivered(run_id, command)
+                else:
+                    await socket.send_text(command.model_dump_json())
         finally:
             if self._links.get(run_id) is wake:
                 del self._links[run_id]

@@ -63,6 +63,10 @@ class _PullRequestDetail(_PullRequest):
     files: list[_ChangedFile]
 
 
+class LocalSyncFailed(FactoryGitError):
+    """The PR is merged on GitHub, but `factory/` on this laptop is still the old version."""
+
+
 _PullRequests = TypeAdapter(list[_PullRequest])
 
 
@@ -93,7 +97,10 @@ def open_pr(proposal: Proposal, *, repo: Path = REPO_ROOT) -> Proposal:
 
 
 def merge_pr(proposal: Proposal, *, repo: Path = REPO_ROOT) -> Proposal:
-    """Squash-merge the proposal's pull request and bring `factory/` on disk up to date."""
+    """Squash-merge the proposal's pull request and bring `factory/` on disk up to date.
+
+    Safe to repeat. Raises `LocalSyncFailed` when only the second half failed.
+    """
     if proposal.pr_number is None:
         raise FactoryGitError("this proposal has no pull request to merge")
     branch = _branch_name(proposal)
@@ -109,7 +116,9 @@ def merge_pr(proposal: Proposal, *, repo: Path = REPO_ROOT) -> Proposal:
         try:
             _sync_factory(repo)
         except (FactoryGitError, OSError) as error:
-            log.warning("PR #%s is merged, but local %s/ was not updated: %s", pr.number, FACTORY, error)
+            raise LocalSyncFailed(
+                f"PR #{pr.number} is merged, but {FACTORY}/ on this laptop was not updated: {error}"
+            ) from error
     return proposal.model_copy(update={"status": "applied"})
 
 
@@ -353,6 +362,11 @@ def _one_line(text: str) -> str:
     return "".join(char for char in spaced if not unicodedata.category(char).startswith("C"))
 
 
+def _inert(text: str) -> str:
+    """Model text must not ping people (@name) or close issues (#1, GH-1, or an issue's URL)."""
+    return re.sub(r"([@#]|\bGH-|github\.com/)(?=\w)", "\\1\u200b", text.strip(), flags=re.IGNORECASE)
+
+
 def _title(proposal: Proposal) -> str:
     summary = re.sub(r"^[a-z]+(\([^)]*\))?!?:\s*", "", _one_line(proposal.title), flags=re.IGNORECASE)
     if summary[:1].isupper() and not summary[1:2].isupper():
@@ -363,18 +377,14 @@ def _title(proposal: Proposal) -> str:
         cut = summary[: room + 1]
         summary = cut.rsplit(" ", 1)[0] if " " in cut else cut[:room]
     summary = summary.rstrip(" .,;:-")
-    return prefix + (summary or f"apply proposal {proposal.id}"[:room])
+    return prefix + _inert(summary or f"apply proposal {proposal.id}"[:room])
 
 
 def _body(proposal: Proposal) -> str:
-    def inert(text: str) -> str:
-        # Model text must not ping people (@name) or close issues (Closes #1).
-        return re.sub(r"([@#])(?=\w)", "\\1\u200b", text.strip())
-
     target = _one_line(proposal.target_file).replace("`", "")
     return (
-        f"## Problem\n\n{inert(proposal.problem)}\n\n"
-        f"## Solution\n\n{inert(proposal.solution)}\n\n"
+        f"## Problem\n\n{_inert(proposal.problem)}\n\n"
+        f"## Solution\n\n{_inert(proposal.solution)}\n\n"
         f"## Target file\n\n`{target}`\n\n"
         f"Written by the factory optimizer (proposal `{proposal.id}`). Review the diff before merging.\n"
     )
@@ -389,8 +399,7 @@ def _sync_factory(repo: Path) -> None:
         # A private index describes factory/ as it is on disk and leaves the real index alone.
         env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
         if _has_unsaved_edits(repo, env):
-            log.warning("%s/ has uncommitted changes; kept them instead of updating from main", FACTORY)
-            return
+            raise FactoryGitError(f"{FACTORY}/ has changes that are not on main, and they were kept")
         head = _run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repo, check=False)
         if head.stdout.strip() == "main":
             _git(repo, "pull", "--quiet", "--ff-only", "origin", "main", network=True)
@@ -399,10 +408,11 @@ def _sync_factory(repo: Path) -> None:
 
 
 def _has_unsaved_edits(repo: Path, env: dict[str, str]) -> bool:
-    """True when factory/ on disk matches neither HEAD nor any version that was on main.
+    """True when factory/ on disk matches no version that was ever on main.
 
     `git status` is not enough: on a feature branch, an earlier sync already left
-    factory/ different from HEAD, and that must not block the next one.
+    factory/ different from HEAD, and that must not block the next one. Matching HEAD is
+    not enough either: the branch may have committed its own version.
     """
     _git(repo, "read-tree", "HEAD", env=env)
     if not (repo / FACTORY).is_dir():
@@ -412,7 +422,7 @@ def _has_unsaved_edits(repo: Path, env: dict[str, str]) -> bool:
     on_disk = _run(["git", "rev-parse", "--verify", "--quiet", f"{root}:{FACTORY}"], cwd=repo, check=False)
     if on_disk.returncode != 0:
         return False  # no files
-    commits = ["HEAD", *_git(repo, "log", "--format=%H", MAIN, "--", FACTORY).split()]
+    commits = _git(repo, "log", "--format=%H", MAIN, "--", FACTORY).split()
     saved = _run(
         ["git", "cat-file", "--batch-check=%(objectname)"],
         cwd=repo,

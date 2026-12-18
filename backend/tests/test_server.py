@@ -1,21 +1,23 @@
 """The server through its real interface: HTTP and WebSockets."""
 
 import asyncio
+import json
+import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
-from app.factory_git import FactoryGitError
-from app.main import Settings, create_app
+from app.factory_git import FactoryGitError, LocalSyncFailed
+from app.main import REPO_ROOT, Settings, create_app
 from app.routes.jobs import Collaborators
-from app.schemas import BridgeCommand, Cluster, Evidence, Proposal, ScoreResult, Snapshot
-from app.state import Store
-from app.ws import BridgeLinks
+from app.schemas import BridgeCommand, Cluster, Evidence, Proposal, RunEvent, ScoreResult, Snapshot
 
 NOW = datetime(2026, 12, 18, 13, 30, tzinfo=UTC).isoformat()
 
@@ -135,7 +137,8 @@ def test_an_answer_reaches_the_bridge_and_resumes_the_task(client: TestClient):
         )
         command = BridgeCommand.model_validate(bridge.receive_json())
     assert (answered["status"], answered["answered_by"]) == ("answered", "nikola")
-    assert command == BridgeCommand(type="answer", text="8000", question_id=question_id, by="nikola")
+    assert (command.type, command.text, command.by) == ("answer", "8000", "nikola")
+    assert command.question_id == question_id
     state = snapshot(client)
     assert (state.tasks[0].status, state.runs[0].status) == ("in_progress", "running")
 
@@ -442,14 +445,60 @@ def test_a_failed_pr_keeps_the_diff_and_says_so(tmp_path: Path):
     def broken(proposal: Proposal) -> Proposal:
         raise FactoryGitError("gh: not logged in")
 
-    with server(tmp_path, FakeGrok().collaborators(open_pr=broken)) as client:
+    grok = FakeGrok()
+    with server(tmp_path, grok.collaborators(open_pr=broken)) as client:
         failing_board(client)
-        draft = ok(client.post("/api/optimizer/run"))
+        apply = f"/api/proposals/{ok(client.post('/api/optimizer/run'))['id']}/apply"
         eventually(lambda: snapshot(client).proposals[0].status == "failed")
+        response = client.post(apply)
+        assert (response.status_code, response.json()["detail"]) == (502, "gh: not logged in")
         proposal = snapshot(client).proposals[0]
-        assert proposal.unified_diff == "+ rule" and "gh: not logged in" in proposal.solution
-        assert client.post(f"/api/proposals/{draft['id']}/apply").status_code == 409
-        assert client.post("/api/optimizer/run").status_code == 200  # and it can be tried again
+        assert proposal.unified_diff == "+ rule"
+        assert proposal.solution == "Add a guardrail\n\nPR creation failed: gh: not logged in"
+    with server(tmp_path, grok.collaborators()) as client:  # the same draft, without paying Grok again
+        opened = ok(client.post(apply))
+        assert (opened["status"], opened["solution"]) == ("needs_review", "Add a guardrail")
+        assert ok(client.post(apply))["status"] == "applied"
+
+
+def test_a_merge_that_did_not_reach_this_laptop_says_so_and_can_be_repaired(tmp_path: Path):
+    outcomes = iter([LocalSyncFailed("merged, but factory/ was not updated"), None])
+
+    def merge(proposal: Proposal) -> Proposal:
+        if (error := next(outcomes)) is not None:
+            raise error
+        return merge_fake_pr(proposal)
+
+    with server(tmp_path, FakeGrok().collaborators(merge_pr=merge)) as client:
+        failing_board(client)
+        apply = f"/api/proposals/{ok(client.post('/api/optimizer/run'))['id']}/apply"
+        eventually(lambda: snapshot(client).proposals[0].status == "needs_review")
+        assert client.post(apply).status_code == 502
+        assert snapshot(client).proposals[0].status == "applied"
+        assert ok(client.post(apply))["status"] == "applied"
+
+
+def test_two_clicks_on_apply_merge_once(tmp_path: Path):
+    entered, release = threading.Event(), threading.Event()
+    merges: list[str] = []
+
+    def merge(proposal: Proposal) -> Proposal:
+        merges.append(proposal.id)
+        entered.set()
+        release.wait(3)
+        return merge_fake_pr(proposal)
+
+    with server(tmp_path, FakeGrok().collaborators(merge_pr=merge)) as client:
+        failing_board(client)
+        apply = f"/api/proposals/{ok(client.post('/api/optimizer/run'))['id']}/apply"
+        eventually(lambda: snapshot(client).proposals[0].status == "needs_review")
+        with ThreadPoolExecutor() as pool:
+            first = pool.submit(client.post, apply)
+            assert entered.wait(3)
+            assert client.post(apply).status_code == 409
+            release.set()
+            assert ok(first.result())["status"] == "applied"
+        assert len(merges) == 1
 
 
 def test_a_failed_merge_leaves_the_proposal_open(tmp_path: Path):
@@ -574,29 +623,58 @@ def test_a_slow_first_summary_never_replaces_the_final_one(tmp_path: Path):
         assert snapshot(client).runs[0].summary == "2 steps"
 
 
-async def test_a_reconnecting_bridge_never_receives_a_command_twice():
-    sent: list[str] = []
-    release = asyncio.Event()
+def test_a_command_is_resent_until_the_agent_acts_on_it(client: TestClient):
+    question_id = ask(client)
+    with client.websocket_connect("/ws/bridge/r1") as bridge:
+        ok(client.post(f"/api/questions/{question_id}/answer", json={"answer": "8000", "by": "nikola"}))
+        lost = bridge.receive_json()  # sent, but on a dead link the agent never sees it
+    post_events(client, event_body(2, "done"))  # the end of the turn that asked: proves nothing
+    with client.websocket_connect("/ws/bridge/r1") as bridge:
+        assert bridge.receive_json() == lost  # the same id, so the bridge can spot a repeat
+        post_events(client, event_body(3, "assistant", text="Using 8000"))
+    with client.websocket_connect("/ws/bridge/r1") as bridge:
+        ok(client.post("/api/runs/r1/follow_up", json={"text": "next", "by": "taskov"}))
+        assert bridge.receive_json()["text"] == "next"
 
-    class Socket:
-        def __init__(self, name: str) -> None:
-            self.name = name
 
-        async def send_text(self, text: str) -> None:
-            await release.wait()
-            sent.append(self.name)
+def test_a_run_that_finished_just_before_a_restart_is_still_scored(tmp_path: Path):
+    grok = FakeGrok()
+    with server(tmp_path) as client:
+        ok(client.post("/api/runs", json=run_body()))
+        post_events(client, event_body(1, "done"))
+    for _ in range(2):
+        with server(tmp_path, grok.collaborators()) as client:
+            eventually(lambda client=client: bool(snapshot(client).scores))
+    assert grok.scored == ["r1"]
 
-    store = Store(lambda message: None)
-    links = BridgeLinks(store)
-    store.pending_commands["r1"].append(BridgeCommand(type="answer", text="8000"))
-    old = asyncio.create_task(links.pump("r1", Socket("old")))  # type: ignore[arg-type]
-    await asyncio.sleep(0)
-    new = asyncio.create_task(links.pump("r1", Socket("new")))  # type: ignore[arg-type]
-    await asyncio.sleep(0.01)
-    release.set()
-    await asyncio.sleep(0.01)
-    assert (sent, old.done(), new.done()) == (["old"], True, False)
-    new.cancel()
+
+def test_events_that_cannot_be_stored_are_refused_before_they_change_anything(client: TestClient):
+    ok(client.post("/api/runs", json=run_body()))
+    bad = json.dumps([event_body(1, "question", text="Port?", args={"x": "\ud800"})])
+    headers = {"content-type": "application/json"}
+    assert client.post("/api/runs/r1/events", content=bad, headers=headers).status_code == 422
+    assert ok(client.get("/api/runs/r1/events")) == []
+
+
+def test_an_infinite_cost_is_refused():  # it would be saved as null and break the next start
+    with pytest.raises(ValidationError):
+        RunEvent.model_validate(event_body(1, "assistant", cost_usd=float("inf")))
+
+
+def test_a_heartbeat_updates_last_seen(client: TestClient):
+    def last_seen() -> datetime:
+        return next(mate.last_seen for mate in snapshot(client).teammates if mate.id == "jakov")
+
+    with client.websocket_connect("/ws?teammate=jakov") as browser:
+        browser.receive_json()
+        before = last_seen()
+        browser.send_text("heartbeat")
+        eventually(lambda: last_seen() > before)
+
+
+def test_a_relative_recording_path_starts_at_the_repo_root(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("FACTORY_RECORD", "data/replay/demo.jsonl")
+    assert Settings.from_env().record_file == REPO_ROOT / "data/replay/demo.jsonl"
 
 
 def test_retrying_an_answered_question_after_a_crash_leaves_the_run_running(tmp_path: Path):

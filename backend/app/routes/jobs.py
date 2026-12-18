@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 
 JOB_TIMEOUT_S = 120
 OPTIMIZER_TIMEOUT_S = 300
+PR_FAILED = "\n\nPR creation failed: "
 
 
 class Unavailable(Exception):
@@ -65,8 +66,8 @@ def _optional(module: str, name: str) -> Any:
     try:
         return getattr(importlib.import_module(module), name)
     except ModuleNotFoundError as error:
-        # Only "not landed yet" is fine. A missing third-party package is a real fault.
-        if error.name is None or not (module == error.name or module.startswith(error.name + ".")):
+        # One of our own modules hasn't landed. A missing third-party package is a real fault.
+        if error.name is None or not error.name.startswith("app."):
             raise
     except AttributeError:
         pass
@@ -90,6 +91,14 @@ class Jobs:
         self._optimizing = False
         self._applying: set[str] = set()
         self._refresh_spend()
+
+    def resume(self) -> None:
+        """Finish the runs that ended just before the last shutdown, or before the scorers landed."""
+        scored = {score.run_id for score in self._store.scores.values()}
+        for run in self._store.runs.values():
+            finished = run.mode is RunMode.BACKFILL or run.status is RunStatus.DONE
+            if self._with.score_run and finished and run.id not in scored and self._store.events(run.id):
+                self._settle(run.id)
 
     def on_events(self, run_id: str, accepted: list[RunEvent]) -> None:
         """React to newly ingested events. A retry that added nothing costs nothing."""
@@ -159,16 +168,24 @@ class Jobs:
         return draft
 
     async def apply(self, proposal_id: str) -> Proposal:
+        """Merge the fix. Safe to repeat: on an applied proposal it only updates `factory/` on disk.
+
+        If opening the PR failed, this opens it instead and leaves the merge for the next call.
+        """
         proposal = self._store.proposal(proposal_id)
-        if proposal.status == "applied":
-            return proposal
-        if proposal.status != "needs_review":
+        needs_pr = proposal.status == "failed" and bool(proposal.unified_diff)
+        if proposal.status not in {"needs_review", "applied"} and not needs_pr:
             raise Conflict(f"a proposal that is {proposal.status.replace('_', ' ')} can't be applied")
         if proposal_id in self._applying:
             raise Conflict("this proposal is already being applied")
         self._applying.add(proposal_id)
         try:
+            if needs_pr:
+                return await self._open_pr(proposal)
             return self._store.put_proposal(await asyncio.to_thread(self._with.merge_pr, proposal))
+        except factory_git.LocalSyncFailed:
+            self._store.put_proposal(proposal.model_copy(update={"status": "applied"}))
+            raise  # merged, but say so: this laptop still runs the old factory
         finally:
             self._applying.discard(proposal_id)
 
@@ -178,7 +195,6 @@ class Jobs:
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
     async def _draft(self, draft: Proposal, run_optimizer: Callable[..., Any]) -> None:
-        proposal = draft
         try:
             runs = list(self._store.runs.values())
             events = {run.id: self._store.events(run.id) for run in runs}
@@ -191,19 +207,28 @@ class Jobs:
             )
             self._store.put_cluster(cluster)
             self._store.put_proposal(proposal)
-            self._store.put_proposal(await asyncio.to_thread(self._with.open_pr, proposal))
         except Exception as error:
             log.exception("the optimizer failed")
-            # Keep whatever was drafted: the board can still show the diff and say the PR failed.
-            update = {"status": "failed"}
-            if proposal is draft:
-                update |= {"title": "The optimizer failed", "problem": _describe(error)}
-            else:
-                update["solution"] = f"{proposal.solution}\n\nPR creation failed: {_describe(error)}"
-            self._store.put_proposal(proposal.model_copy(update=update))
+            update = {"status": "failed", "title": "The optimizer failed", "problem": _describe(error)}
+            self._store.put_proposal(draft.model_copy(update=update))
+        else:
+            with contextlib.suppress(Exception):  # logged, and shown on the proposal
+                await self._open_pr(proposal)
         finally:
             self._optimizing = False
             self._refresh_spend()
+
+    async def _open_pr(self, proposal: Proposal) -> Proposal:
+        """On failure the proposal keeps its diff and says why, so the board can show both."""
+        solution = proposal.solution.split(PR_FAILED)[0]
+        proposal = proposal.model_copy(update={"solution": solution})
+        try:
+            return self._store.put_proposal(await asyncio.to_thread(self._with.open_pr, proposal))
+        except Exception as error:
+            log.exception("opening the PR for proposal %s failed", proposal.id)
+            update = {"status": "failed", "solution": f"{solution}{PR_FAILED}{_describe(error)}"}
+            self._store.put_proposal(proposal.model_copy(update=update))
+            raise
 
     def _settle(self, run_id: str) -> None:
         """Finish the run once its events stop arriving; a new event restarts the wait."""

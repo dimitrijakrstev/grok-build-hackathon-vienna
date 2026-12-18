@@ -19,7 +19,7 @@ class Model(BaseModel):
 
 
 Id = Annotated[str, Field(min_length=1, max_length=64)]
-Usd = Annotated[float, Field(ge=0)]
+Usd = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Unit = Annotated[float, Field(ge=0, le=1)]
 
 
@@ -267,8 +267,13 @@ class WsMessage(Model):
 
 
 class BridgeCommand(Model):
-    """Server -> bridge, over WS /ws/bridge/{run_id}: steer a live agent."""
+    """Server -> bridge, over WS /ws/bridge/{run_id}: steer a live agent.
 
+    A bridge that reconnects before its agent acted on a command gets it again, with the
+    same `id`. Ignore an `id` you have already passed on.
+    """
+
+    id: Id
     type: Literal["answer", "follow_up", "stop"]
     text: str = ""
     question_id: Id | None = None

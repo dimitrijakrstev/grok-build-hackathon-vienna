@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import Field, ValidationError
+from pydantic_core import PydanticSerializationError
 
 from app.schemas import (
     AnswerRequest,
@@ -76,6 +77,8 @@ TASK_STATUS_FOR_RUN = {
 }
 
 HUMAN_KINDS = {EventKind.PROMPT, EventKind.ANSWER, EventKind.FOLLOW_UP}
+# What an agent only does once a human message reached it. Not DONE: it can belong to the turn before.
+ACTED_KINDS = HUMAN_KINDS | {EventKind.ASSISTANT, EventKind.TOOL_CALL}
 STEERABLE_HARNESSES = {Harness.CLAUDE_CODE, Harness.CODEX}
 
 
@@ -133,6 +136,7 @@ class Store:
         self.clusters: dict[str, Cluster] = {}
         self.proposals: dict[str, Proposal] = {}
         self.pending_commands: defaultdict[str, list[BridgeCommand]] = defaultdict(list)
+        self._sent: defaultdict[str, int] = defaultdict(int)  # how many pending ones are on the wire
         self._events: defaultdict[str, dict[int, RunEvent]] = defaultdict(dict)
         self._connections: defaultdict[str, int] = defaultdict(int)
         if data_dir is not None:
@@ -266,6 +270,10 @@ class Store:
         self.run(run_id)
         if any(event.run_id != run_id for event in events):
             raise Invalid(f"every event must have run_id {run_id}")
+        try:
+            lines = {event.seq: event.model_dump_json() + "\n" for event in events}
+        except PydanticSerializationError as error:
+            raise Invalid(f"an event can't be stored as JSON: {error}") from error
         known = self._events[run_id]
         seen_before = list(known.values())
         accepted: list[RunEvent] = []
@@ -284,8 +292,10 @@ class Store:
             self._put(self.runs, "run", run.model_copy(update={"cost_usd": cost}))
         # State first: if we crash before the append, the sender's retry re-applies these events
         # and every effect converges. The other order would drop their effects for good.
+        if any(event.kind in ACTED_KINDS for event in accepted):
+            self._confirm_commands(run_id)
         self._save()
-        self._append_events(accepted)
+        self._append_events([lines[event.seq] for event in accepted])
         return accepted
 
     def follow_up(self, run_id: str, body: FollowUpRequest, *, bridge_connected: bool) -> BridgeCommand:
@@ -299,16 +309,29 @@ class Store:
         for question in self._open_questions(run_id):
             self._close_question(question, body.text, by=body.by, at=now())
         self._set_run_status(run_id, RunStatus.RUNNING)
-        command = BridgeCommand(type="follow_up", text=body.text, by=body.by)
+        command = BridgeCommand(id=new_id(), type="follow_up", text=body.text, by=body.by)
         self.pending_commands[run_id].append(command)
         self._save()
         return command
 
-    def command_delivered(self, run_id: str, command: BridgeCommand) -> None:
-        pending = self.pending_commands[run_id]
-        if pending and pending[0] is command:
-            pending.pop(0)
-            self._save()
+    def bridge_connected(self, run_id: str) -> None:
+        """Send everything unconfirmed again: the old connection may have died unnoticed."""
+        self._sent[run_id] = 0
+
+    def next_command(self, run_id: str) -> BridgeCommand | None:
+        """The next command to send. It stays pending until the agent acts on it."""
+        pending = self.pending_commands.get(run_id, [])
+        sent = self._sent[run_id]
+        if sent >= len(pending):
+            return None
+        self._sent[run_id] += 1
+        return pending[sent]
+
+    def _confirm_commands(self, run_id: str) -> None:
+        """The agent is acting, so it received what was sent. A successful send proves nothing:
+        on a dropped Wi-Fi link it only reaches this laptop's own buffer."""
+        del self.pending_commands[run_id][: self._sent[run_id]]
+        self._sent[run_id] = 0
 
     def set_summary(self, run_id: str, summary: str) -> None:
         self._put(self.runs, "run", self.run(run_id).model_copy(update={"summary": summary}))
@@ -397,7 +420,7 @@ class Store:
         if not self._open_questions(question.run_id):
             self._set_run_status(question.run_id, RunStatus.RUNNING)
         self.pending_commands[question.run_id].append(
-            BridgeCommand(type="answer", text=body.answer, question_id=question.id, by=body.by)
+            BridgeCommand(id=new_id(), type="answer", text=body.answer, question_id=question.id, by=body.by)
         )
         self._save()
         return question
@@ -549,11 +572,11 @@ class Store:
         temporary.write_text(state.model_dump_json(), encoding="utf-8")
         os.replace(temporary, self._data_dir / "state.json")
 
-    def _append_events(self, events: list[RunEvent]) -> None:
+    def _append_events(self, lines: list[str]) -> None:
         if self._data_dir is None:
             return
         with (self._data_dir / "events.jsonl").open("a", encoding="utf-8") as file:
-            file.write("".join(event.model_dump_json() + "\n" for event in events))
+            file.write("".join(lines))
 
     def _load(self, data_dir: Path) -> None:
         state_file = data_dir / "state.json"

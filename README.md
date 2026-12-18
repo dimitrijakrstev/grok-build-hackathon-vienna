@@ -36,7 +36,7 @@ cd backend && uv run python -m bridge.backfill --teammate <you> --since 12:00   
 The server saves its state to `data/` and picks it up again after a restart. Two environment variables cover the stage fallback:
 
 ```bash
-FACTORY_RECORD=../data/replay/demo.jsonl uv run uvicorn app.main:app --host 0.0.0.0   # record the live stream
+FACTORY_RECORD=data/replay/demo.jsonl uv run uvicorn app.main:app --host 0.0.0.0   # record the live stream
 FACTORY_MODE=replay uv run uvicorn app.main:app --host 0.0.0.0                        # play it back, badged REPLAY
 ```
 
