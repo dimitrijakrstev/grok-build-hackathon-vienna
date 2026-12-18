@@ -64,7 +64,10 @@ def _plain_body(event: RunEvent) -> str:
 def quote_is_real(excerpt: str, event: RunEvent) -> bool:
     """True when the excerpt really appears in the event (whitespace and case ignored).
 
-    The model sees tool input as JSON, but may quote a command with its quotes unescaped.
+    The model sees tool input as JSON, but may quote a command with its quotes unescaped, and
+    may copy the rendered line's "[<event id>] <kind>:" prefix along with the text.
     """
     needle = _norm(excerpt.strip("…").strip())
+    needle = needle.removeprefix(_norm(f"[{event.id}]")).strip()
+    needle = needle.removeprefix(f"{event.kind.value}:").strip()
     return bool(needle) and any(needle in _norm(body) for body in (event_body(event), _plain_body(event)))

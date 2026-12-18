@@ -39,6 +39,7 @@ async def summarize_run(run: Run, events: list[RunEvent]) -> str:
         render_run(run, events, TRANSCRIPT_CHARS),
         instructions=INSTRUCTIONS,
         max_usd=MAX_USD,
+        reasoning={"effort": "none"},  # grok-4.3 only; a one-liner needs no reasoning tokens
         purpose="summarize_run",
     )
     return clean_line(result.text)
