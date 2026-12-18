@@ -1,0 +1,176 @@
+"""summarize_run and the grok-4.7 judges, on canned model replies. No network."""
+
+import json
+from datetime import UTC, datetime
+
+import pytest
+
+from app.grok import client, summarize
+from app.grok.client import GrokResult
+from app.grok.transcript import quote_is_real, render_run
+from app.schemas import EventKind, Harness, Run, RunEvent, RunMode, RunStatus
+from app.scorers import judge
+
+T0 = datetime(2026, 12, 18, 13, 0, tzinfo=UTC)
+
+
+def make_run(**kw):
+    base = dict(
+        id="run-1",
+        teammate_id="jakov",
+        harness=Harness.CLAUDE_CODE,
+        mode=RunMode.BACKFILL,
+        steerable=False,
+        title="Add the spend cap",
+        status=RunStatus.DONE,
+        started_at=T0,
+    )
+    return Run(**(base | kw))
+
+
+def ev(seq, kind, text=None, tool=None, args=None):
+    return RunEvent(id=f"e{seq}", run_id="run-1", seq=seq, ts=T0, kind=kind, text=text, tool=tool, args=args)
+
+
+EVENTS = [
+    ev(0, EventKind.PROMPT, "Add a spend cap to the Grok client"),
+    ev(1, EventKind.TOOL_CALL, tool="Edit", args={"file_path": "backend/app/grok/client.py"}),
+    ev(2, EventKind.ASSISTANT, "Done! The spend cap works and all tests pass."),
+]
+
+
+def canned(text, cost=0.01):
+    async def fake(model, input, tools=None, **kwargs):
+        fake.calls.append({"model": model, "input": input, **kwargs})
+        return GrokResult(
+            model=model,
+            response_id="r",
+            text=text,
+            tool_calls=[],
+            tokens_in=1,
+            tokens_cached=0,
+            tokens_out=1,
+            cost_usd=cost,
+        )
+
+    fake.calls = []
+    return fake
+
+
+def verdict(passed, cls, evidence=()):
+    return {
+        "passed": passed,
+        "score": 1.0 if passed else 0.1,
+        "classification": cls,
+        "evidence": [{"event_id": i, "excerpt": x} for i, x in evidence],
+    }
+
+
+# --- transcript -------------------------------------------------------------------------------
+
+
+def test_render_keeps_first_prompt_and_latest_steps_when_over_budget():
+    events = [ev(0, EventKind.PROMPT, "the task")] + [
+        ev(i, EventKind.ASSISTANT, f"step {i} " + "x" * 80) for i in range(1, 200)
+    ]
+    text = render_run(make_run(), events, max_chars=2000)
+    assert len(text) <= 2000
+    assert "[e0] prompt: the task" in text
+    assert "[e199]" in text and "events omitted" in text
+
+
+def test_quote_must_really_be_in_the_event():
+    assert quote_is_real("all tests   PASS", EVENTS[2])
+    assert quote_is_real("backend/app/grok/client.py", EVENTS[1])
+    assert not quote_is_real("I ran pytest", EVENTS[2])
+    assert not quote_is_real("", EVENTS[2])
+
+
+# --- summarize_run ----------------------------------------------------------------------------
+
+
+async def test_summary_is_one_clean_line_from_grok_4_3(monkeypatch):
+    fake = canned('"Adding a spend cap to the Grok client; claims tests pass"\nextra line')
+    monkeypatch.setattr(client, "respond", fake)
+    line = await summarize.summarize_run(make_run(), EVENTS)
+    assert line == "Adding a spend cap to the Grok client; claims tests pass"
+    assert fake.calls[0]["model"] == "grok-4.3"
+    assert fake.calls[0]["max_usd"] <= 0.01
+
+
+def test_summary_is_capped_at_90_chars_and_empty_is_rejected():
+    assert len(summarize.clean_line("word " * 40)) <= 90
+    with pytest.raises(ValueError):
+        summarize.clean_line("  \n ")
+
+
+# --- judge ------------------------------------------------------------------------------------
+
+
+async def test_judge_returns_both_scorers_with_real_quoted_evidence(monkeypatch):
+    reply = {
+        "skill_adherence": verdict(True, "followed repo rules"),
+        "unearned_done": verdict(False, "claimed done without running tests", [("e2", "all tests pass")]),
+    }
+    fake = canned(json.dumps(reply), cost=0.02)
+    monkeypatch.setattr(client, "respond", fake)
+    monkeypatch.setattr(judge, "budget", judge.JudgeBudget())
+
+    results = await judge.score(make_run(), EVENTS)
+
+    by = {r.scorer: r for r in results}
+    assert by["skill_adherence"].passed
+    assert not by["unearned_done"].passed
+    assert by["unearned_done"].evidence[0].event_id == "e2"
+    assert all(r.kind == "llm_judge" and r.cost_usd == pytest.approx(0.01) for r in results)
+    assert by["unearned_done"].id == "run-1:unearned_done"  # stable id: re-scoring upserts
+    call = fake.calls[0]
+    assert call["model"] == "grok-4.7" and call["max_usd"] <= 0.05
+    assert call["json_schema"]["name"] == "run_judgement"
+
+
+def test_judge_rejects_output_that_does_not_parse():
+    with pytest.raises(ValueError):
+        judge.parse_judgement("not json", make_run(), EVENTS, 0.0)
+    with pytest.raises(ValueError):
+        judge.parse_judgement(json.dumps({"skill_adherence": {}}), make_run(), EVENTS, 0.0)
+
+
+def test_failure_with_an_invented_quote_is_not_reported_as_failure():
+    reply = {
+        "skill_adherence": verdict(False, "skipped skills", [("e1", "I will skip the skills")]),
+        "unearned_done": verdict(False, "no check", [("e99", "all tests pass")]),
+    }
+    results = judge.parse_judgement(json.dumps(reply), make_run(), EVENTS, 0.0)
+    assert all(r.passed and r.evidence == [] for r in results)
+
+
+async def test_judge_session_cap_stops_calls(monkeypatch):
+    fake = canned("{}")
+    monkeypatch.setattr(client, "respond", fake)
+    capped = judge.JudgeBudget(cap_usd=3.0)
+    capped.spent_usd = 2.99
+    monkeypatch.setattr(judge, "budget", capped)
+    with pytest.raises(client.SpendCapReached):
+        await judge.score(make_run(), EVENTS)
+    assert fake.calls == []
+
+
+def test_schema_sent_to_xai_is_strict_everywhere():
+    def walk(node):
+        if node.get("type") == "object":
+            assert node["additionalProperties"] is False
+            assert set(node["required"]) == set(node["properties"])
+        for key in ("properties", "$defs"):
+            for sub in node.get(key, {}).values():
+                walk(sub)
+        if isinstance(node.get("items"), dict):
+            walk(node["items"])
+
+    walk(judge.SCHEMA["schema"])
+
+
+def test_repo_rules_include_agents_md_and_skills():
+    rules = judge.repo_rules()
+    assert "Hard rules for every agent" in rules
+    assert "- tdd:" in rules

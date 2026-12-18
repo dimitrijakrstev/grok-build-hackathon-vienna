@@ -180,6 +180,7 @@ async def respond(
     instructions: str | None = None,
     json_schema: dict[str, Any] | None = None,
     previous_response_id: str | None = None,
+    reasoning: dict[str, Any] | None = None,
     purpose: str = "grok",
 ) -> GrokResult:
     """One Responses API call, capped at `max_usd` and counted against the global cap.
@@ -204,6 +205,8 @@ async def respond(
             kwargs["text"] = {"format": {"type": "json_schema", "strict": True, **json_schema}}
         if previous_response_id:
             kwargs["previous_response_id"] = previous_response_id
+        if reasoning:
+            kwargs["reasoning"] = reasoning
         if os.environ.get("LANGFUSE_PUBLIC_KEY"):
             kwargs["name"] = purpose
         response = await _sdk_client().responses.create(**kwargs)
