@@ -1,36 +1,87 @@
 # grok-build-hackathon-vienna glossary
 
-The project's shared language. Rules: `docs/agents/domain.md`.
-
-Product terms get added here as `grill-me` / `grill-with-docs` settles them. Same format for every entry: **Term**, a one-sentence definition, then an `_Avoid_:` line with the synonyms we don't use.
+The project's shared language. Rules: `docs/agents/domain.md`. Use these words in code, UI copy, commits and the pitch.
 
 ## Language
 
-<!-- Product terms go here once the idea is locked. Example shape:
+**Board**:
+The main page: task cards in four columns (`up next`, `in progress`, `needs input`, `done`) showing who works on what, with which agent.
+_Avoid_: dashboard, kanban, canvas
 
-**Term**:
-One sentence on what it is in our product, precise enough that two agents build the same thing.
-_Avoid_: synonym, vaguer word, word a judge would misread
--->
+**Run**:
+One agent session, from first prompt to done. Has a teammate, a harness and a mode.
+_Avoid_: job, conversation, chat, trace (a trace is what a run produces)
+
+**Harness**:
+The coding-agent tool a run uses: Claude Code, Codex, Antigravity, T3 Code, Grok Build, OpenCode.
+_Avoid_: agent (ambiguous), IDE, client
+
+**Bridge**:
+The local script (`backend/bridge/run.py`) that wraps a Claude Code or Codex CLI, streams its steps to the server and feeds human answers back in.
+_Avoid_: agent wrapper, proxy, connector
+
+**Steerable**:
+A run the board can talk to: live through the bridge, Claude Code or Codex. Every other run is **View only**.
+_Avoid_: interactive, controllable
+
+**Backfill**:
+Importing a teammate's earlier sessions from their local logs as view-only runs.
+_Avoid_: sync, import job
+
+**Question card**:
+An agent's request for a human decision, shown with quick-reply buttons and a free-text box. Answering resumes the agent.
+_Avoid_: prompt, popup, approval
+
+**Follow-up**:
+A steering message a human sends into a running steerable run.
+_Avoid_: chat message, injection
+
+**Sticky note**:
+A note from one person to one developer, pinned to a task, a run step or a diff line. Never sent to the agent.
+_Avoid_: comment, annotation, message
+
+**Scorer**:
+A check that judges a finished run: deterministic (code) or a Grok judge (LLM). Produces a pass/fail with quoted evidence.
+_Avoid_: eval (an eval is a suite we run on our own prompts), test, metric
+
+**Cluster**:
+The same scorer failure recurring across runs and teammates, with the spend it wasted.
+_Avoid_: pattern, issue, bucket
+
+**Optimizer**:
+The grok-4.7 agent that reads a cluster's runs and the factory files and drafts a proposal.
+_Avoid_: AI fixer, auto-fix
+
+**Proposal**:
+A `PROBLEM | SOLUTION` fix to `factory/` with its diff and a real PR. **Apply** merges the PR.
+_Avoid_: suggestion, recommendation
+
+**Factory**:
+The version-controlled definition of how our agents work: `factory/factory.yaml`, `factory/agents/*/agent.md`, `factory/guardrails.yaml`.
+_Avoid_: config, settings, pipeline
+
+**Guardrail**:
+A rule in `factory/guardrails.yaml` that the bridge enforces in code before a tool call runs.
+_Avoid_: policy, prompt rule
+
+**Prevented**:
+The badge on a run whose tool call a guardrail blocked. Proof that an applied proposal works.
+_Avoid_: blocked (internal event name only), denied
 
 ## Event
 
-**Thin Path**:
-The smallest end-to-end run of the product (input → Grok → visible result), due by 13:30.
+**Thin path**:
+The smallest end-to-end flow: a bridged run on the board in two browsers, its question answered from the second laptop. Due 14:30.
 _Avoid_: MVP, prototype
 
-**Demo Path**:
-The exact flow shown on stage in the 90-second demo script, due working by 15:00.
+**Demo path**:
+The exact flow in the 90-second demo script. Due 16:00.
 _Avoid_: happy path, full product
 
-**Feature Freeze**:
-16:30. After it, only fixes, the eval run and demo rehearsal; no new features.
+**Feature freeze**:
+16:45. After it, only fixes, rehearsal and the README.
 _Avoid_: code freeze, soft freeze
 
 **Replay Mode**:
-An explicitly badged (`REPLAY`) fallback that replays real recorded run traces from our rehearsal if venue Wi-Fi or xAI rate limits fail on stage.
-_Avoid_: silent mock, hardcoded demo
-
-**Handoff Card**:
-A short git-evidenced state summary (what's done, what's broken, next step) written whenever a run or session stops, so any human or agent can resume without lost context.
-_Avoid_: chat summary, memory dump
+The server re-emits a recorded event stream with a REPLAY badge on everything, used only if Wi-Fi or xAI fail on stage.
+_Avoid_: mock, fake demo, offline mode

@@ -1,8 +1,8 @@
 # grok-build-hackathon-vienna
 
-Our team's entry for the Grok Build Hackathon Vienna (Fri 18 Dec 2026, 6-hour build, 12:00–18:00). The organisers changed the topic at kickoff, so this is a fresh repo: same setup as our prep repo (`nmeskovski/grok-build-hackaton`), new idea. The idea is being locked now; see `docs/product/idea.md` and `HANDOFF.md`.
+Our team's entry for the Grok Build Hackathon Vienna (Fri 18 Dec 2026, build 12:00–18:00), for Imploa AI's "Beyond the Terminal" challenge: **a Software Factory board**. A dev team sees every teammate's coding agent live, answers an agent's question from any laptop, pins sticky notes for the developer, and lets Grok find recurring agent failures and fix them with a real PR to `factory/`. **`SPEC.md` is the plan; read it before any work.**
 
-This file is the one source of instructions for every coding agent: Grok Build (terminal and desktop, formerly Cursor), Claude Code (reads this through `CLAUDE.md`), Codex and others. Agent-specific notes live in that agent's own file and never contradict this one.
+This file is the one source of instructions for every coding agent we use today: Claude Code (reads this through `CLAUDE.md`), Codex, Antigravity, T3 Code and others. Agent-specific notes live in that agent's own file and never contradict this one.
 
 ## Hard rules for every agent
 
@@ -25,7 +25,10 @@ Break none of these, even if a task seems to need it. Stop and ask the human ins
 ## Orientation
 
 - **Session state:** `HANDOFF.md`. History is in `HANDOFF-DONE.md`, an append-only archive: index it with `grep -n '^## ' HANDOFF-DONE.md`, then read a range. Never read it whole.
-- **Product state:** `docs/product/idea.md`: the problem, the users, the bet, constraints, deadlines and open questions.
+- **The plan:** `SPEC.md` (scope, data contract, endpoints, scorers, clock). It wins over everything in `docs/context/`.
+- **Your task:** `tasks/00-START-HERE.md`, then your own `tasks/0N-*.md`. File ownership is in `tasks/00-START-HERE.md`.
+- **The contract:** `backend/app/schemas.py`. Build against it; only its owner changes it.
+- **Background:** `docs/context/` (idea brief, Warp Factories transcript, judges and API gotchas, team, Jakov's research). Read when a task points you there.
 - **Hackathon:** read these three before planning anything for the event:
   - `docs/research/2026-12-06-event-grok-build-vienna.md` (event facts)
   - `docs/research/2026-12-06-hackathon-playbook.md` (how to win)
@@ -45,7 +48,7 @@ Break none of these, even if a task seems to need it. Stop and ask the human ins
 5. **Close the session** with the `handoff` skill.
 
 **Event day** (build 12:00–18:00):
-- **The clock:** `grill-me` (one round) → `SPEC.md` and the 90-second demo script → thin path by 13:30 → demo path by 15:00 → feature freeze at 16:30.
+- **The clock:** start 13:40 → thin path **14:30** → demo path **16:00** → feature freeze **16:45** → replay recording 17:00 → backup video 17:15 → submit by 17:45.
 - **What to skip and keep:** skip tickets; keep branches, hooks and checks.
 - **The deliverable:** a live demo plus a backup video. The event bans slideware.
 - **Grok is load-bearing:** the product must not work without it.
@@ -66,8 +69,8 @@ Each principle has a leaf skill at `.claude/skills/principle-<name>/SKILL.md`. R
 
 ## Project rules
 
-- **Data.** The repo holds synthetic data only. Real user data, exports and notes from people go in `private/` or `data/real/` (both gitignored). Refer to interviewees as I1, I2, and so on.
-- **LLM features** get an eval before any prompt or model change (`llm-evaluation`). The eval score is our one number on stage.
+- **Data.** The board shows our own real agent sessions. Raw session logs never enter the repo; everything leaving a laptop goes through `backend/bridge/redact.py`. Runtime state lives in `data/` (gitignored). The only committed session data is `data/replay/demo.jsonl`, after a human reads it.
+- **Grok calls** go only through `backend/app/grok/client.py` (spend cap, Langfuse tracing). Models: `grok-4.7` and `grok-4.3`; never `grok-build-0.1`. Parse every model output into a Pydantic type and reject what doesn't parse.
 - **Honest demo.** Label every demo step as live, simulated or replayed; mark fictional data as fictional. Every README claim links to the file that implements it.
 - **Pre-existing work** is listed in the README: only the repo setup (agent config, skills, hooks, CI, event research) existed before 12:00 on 18 Dec; everything else is built during the event.
 - **Language.** Code, docs and commits are in English.
@@ -79,7 +82,13 @@ Each principle has a leaf skill at `.claude/skills/principle-<name>/SKILL.md`. R
 - `python3 .claude/hooks/test_guard.py`: tests for the Claude guard hook
 - `scripts/sync-skills.sh`: re-vendor pinned skills from `.claude/skills.lock`
 
-**Stack:** not chosen yet. When it is, record an ADR and add its run, test, lint and typecheck commands here. Every agent uses these exact commands.
+**Stack** (ADR `docs/adr/0001-stack-and-topology.md`). Every agent uses these exact commands:
+
+- Server: `cd backend && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload`
+- Backend check: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest -q`
+- Bridge: `cd backend && uv run python -m bridge.run --teammate <id> --harness claude-code "<prompt>"`
+- Frontend: `cd frontend && pnpm install && pnpm dev`
+- Frontend check: `cd frontend && pnpm tsc --noEmit && pnpm lint && pnpm build`
 
 ## Git
 

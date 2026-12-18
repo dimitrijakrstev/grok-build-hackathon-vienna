@@ -2,6 +2,10 @@
 private/
 data/real/
 
+# Server state and spend ledger (runtime). Only the reviewed, redacted replay recording is committed.
+data/*
+!data/replay/
+
 # Secrets
 .env
 .env.*

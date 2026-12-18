@@ -4,26 +4,26 @@ Live state only, max 60 lines. Rewritten by `/handoff` at the end of each sessio
 
 ## Goal
 
-Win the Grok Build Hackathon Vienna on **Fri 18 Dec 2026** (build 12:00–18:00, all 4 teammates on site). The topic changed at kickoff, so we restarted in this fresh repo with the same agent setup.
+Win the Grok Build Hackathon Vienna (Fri 18 Dec 2026) with the **Software Factory board** for Imploa AI's "Beyond the Terminal" challenge (primary) and Overall (secondary). Scoring: agent capability 30%, usefulness 25%, use of Grok Build 15%, creativity 15%, demo 15%.
 
 ## Now
 
-- Fresh repo created ~12:25 with the setup copied from `nmeskovski/grok-build-hackaton`: skills, guard hook, subagents, CI, pre-commit, `docs/agents/`, event and sponsor research.
-- Idea not locked yet. Run one round of `/grill-me` for the new topic, then fill `docs/product/idea.md`, `SPEC.md`, `GLOSSARY.md` and the 90-second demo script.
+- Plan locked by `/grill-me` (Q1–Q30) at 13:30: `SPEC.md`, `docs/adr/0001-stack-and-topology.md`, `GLOSSARY.md`, demo script.
+- Contract in place: `backend/app/schemas.py` (5 tests pass).
+- Teammate start files: `tasks/00-START-HERE.md` + `tasks/01`–`04`.
 
 ## Next
 
-1. Lock the idea (`/grill-me`, one round) and write `docs/product/idea.md`.
-2. Choose the stack and record it as `docs/adr/0001-*.md`; add its commands to `AGENTS.md`.
-3. Split work into one task file per teammate in `tasks/`, one branch + worktree each.
-4. Clock: thin path **13:30** → demo path **15:00** → feature freeze **16:30** → backup video **17:05** → submit by **17:30**.
+1. 13:40: everyone pulls `main`, runs `scripts/bootstrap.sh`, fills `.env`, and pastes their task prompt.
+2. Nikola gets the server up on the LAN by 14:00 and posts the IP.
+3. 14:30 thin path; 16:00 demo path; 16:45 freeze; 17:00 replay recording; 17:15 video; 17:45 submit.
 
 ## Open questions
 
-- Exact new topic wording and judging rubric from the organisers.
-- Which prep-repo research still applies (sponsor docs are copied in `docs/research/`).
+- Verify the Claude Code and Codex headless flags on real machines (Dime, step 2).
+- Whether venue Wi-Fi allows LAN connections between laptops (fallback: cloudflared tunnel).
 
 ## Pointers
 
-- Prep repo (old idea, specs, tasks): https://github.com/nmeskovski/grok-build-hackaton
+- Plan: `SPEC.md` · Tasks: `tasks/` · Background: `docs/context/`
 - History: `grep -n '^## ' HANDOFF-DONE.md`, then a ranged read.
