@@ -10,6 +10,8 @@ Sources:
 A session is kept when:
 - its file changed at/after `--since` (cheap pre-filter on mtime), and
 - its first timestamp is at/after `--since`, and
+- it was not headless (`claude -p`, `codex exec`): those are the live bridge's own runs, already
+  on the board under another id (`--include-headless` imports them anyway), and
 - its first working directory is inside this repo: the `git rev-parse --show-toplevel` of the
   current directory, any path from `git worktree list --porcelain`, or any existing directory
   whose `git rev-parse --git-common-dir` is ours (catches worktrees git no longer lists).
@@ -197,6 +199,7 @@ class Header:
     session_id: str | None = None
     cwd: str | None = None
     started_at: datetime | None = None
+    headless: bool | None = None  # `claude -p` / `codex exec`: what the live bridge runs
 
 
 def run_id(prefix: str, session_id: str) -> str:
@@ -240,7 +243,9 @@ def claude_header(lines: list[str], path: Path) -> Header:
             header.cwd = data["cwd"]
         if header.started_at is None:
             header.started_at = parse_ts(data.get("timestamp"))
-        if header.session_id and header.cwd and header.started_at:
+        if header.headless is None and isinstance(data.get("entrypoint"), str):
+            header.headless = data["entrypoint"] == "sdk-cli"
+        if header.session_id and header.cwd and header.started_at and header.headless is not None:
             break
     header.session_id = header.session_id or path.stem
     return header
@@ -329,6 +334,7 @@ def codex_header(lines: list[str], path: Path) -> Header:
             if isinstance(payload.get("cwd"), str) and payload["cwd"]:
                 header.cwd = payload["cwd"]
             header.started_at = parse_ts(payload.get("timestamp")) or header.started_at
+            header.headless = payload.get("source") == "exec" or payload.get("originator") == "codex_exec"
         if header.started_at is None:
             header.started_at = parse_ts(data.get("timestamp"))
         if header.cwd is None and data.get("type") == "turn_context" and isinstance(payload.get("cwd"), str):
@@ -400,9 +406,19 @@ class Collected:
 
 
 def collect(
-    files: Iterable[tuple[Harness, Path]], *, since: datetime, scope: RepoScope, teammate: str
+    files: Iterable[tuple[Harness, Path]],
+    *,
+    since: datetime,
+    scope: RepoScope,
+    teammate: str,
+    include_headless: bool = False,
 ) -> Collected:
-    """Read, filter and parse every candidate log. Never raises on a bad file; counts it instead."""
+    """Read, filter and parse every candidate log. Never raises on a bad file; counts it instead.
+
+    Headless sessions (`claude -p`, entrypoint `sdk-cli`; `codex exec`, source `exec`) are what
+    `bridge.run` drives, and the board already has them as live runs under another id, so they
+    are skipped unless `include_headless` is set.
+    """
     out = Collected()
     cutoff = since.timestamp()
     for harness, path in files:
@@ -426,6 +442,8 @@ def collect(
                 out.skipped["started before --since"] += 1
             elif not scope.contains(header.cwd):
                 out.skipped["other directory"] += 1
+            elif header.headless and not include_headless:
+                out.skipped["headless (live bridge) session"] += 1
             else:
                 session = build(lines, path, header, teammate, scope.name)
                 if session.events:
@@ -487,6 +505,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--since", required=True, help="HH:MM today (local time) or an ISO datetime")
     parser.add_argument("--dry-run", action="store_true", help="list what would be posted; post nothing")
     parser.add_argument("--max-sessions", type=int, default=DEFAULT_MAX_SESSIONS, help="cap per import")
+    parser.add_argument(
+        "--include-headless",
+        action="store_true",
+        help="also import headless `claude -p` / `codex exec` sessions (bridge.run already posts those)",
+    )
     parser.add_argument("--claude-dir", type=Path, default=Path("~/.claude/projects"))
     parser.add_argument("--codex-dir", type=Path, default=Path("~/.codex/sessions"))
     parser.add_argument("--repo", type=Path, help="repo checkout to match against (default: current dir)")
@@ -534,7 +557,9 @@ def main(argv: list[str] | None = None) -> int:
     claude_dir, codex_dir = _norm(args.claude_dir), _norm(args.codex_dir)
     files = [(Harness.CLAUDE_CODE, p) for p in claude_logs(claude_dir)]
     files += [(Harness.CODEX, p) for p in codex_logs(codex_dir)]
-    found = collect(files, since=since, scope=scope, teammate=teammate)
+    found = collect(
+        files, since=since, scope=scope, teammate=teammate, include_headless=args.include_headless
+    )
 
     sessions = found.sessions
     if len(sessions) > args.max_sessions:

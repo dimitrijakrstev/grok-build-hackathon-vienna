@@ -63,10 +63,21 @@ def write_claude(
     return _touch(path, mtime)
 
 
-def write_codex(root: Path, cwd: Path | str, session: str = CODEX_SESSION, *, compress: bool = False) -> Path:
+def write_codex(
+    root: Path,
+    cwd: Path | str,
+    session: str = CODEX_SESSION,
+    *,
+    compress: bool = False,
+    headless: bool = False,
+) -> Path:
     day = root / "2026" / "12" / "18"
     day.mkdir(parents=True, exist_ok=True)
-    data = fixture_text("codex_rollout.jsonl", cwd=str(cwd), session=session).encode()
+    text = fixture_text("codex_rollout.jsonl", cwd=str(cwd), session=session)
+    if headless:  # what `codex exec` (and so the live bridge) writes
+        text = text.replace('"originator":"codex-tui"', '"originator":"codex_exec"')
+        text = text.replace('"source":"cli"', '"source":"exec"')
+    data = text.encode()
     name = f"rollout-2026-12-18T12-30-00-{session}.jsonl"
     if compress:
         zstd = pytest.importorskip("compression.zstd")
@@ -202,6 +213,28 @@ def test_cwd_filter_keeps_repo_and_worktree_sessions(repos: dict[str, Path], tmp
         "cc-22222222-0000-4000-8000-000000000002",
     ]
     assert found.skipped == {"other directory": 2}
+
+
+def test_headless_sessions_are_left_to_the_live_bridge(repos: dict[str, Path], tmp_path: Path) -> None:
+    claude, codex_dir = tmp_path / "claude", tmp_path / "codex"
+    write_claude(claude, repos["main"], "11111111-0000-4000-8000-000000000001")
+    write_claude(
+        claude,
+        repos["main"],
+        "22222222-0000-4000-8000-000000000002",
+        extra=[{"type": "system", "subtype": "turn_duration", "entrypoint": "sdk-cli"}],
+    )
+    write_codex(codex_dir, repos["main"], headless=True)
+    scope = RepoScope.discover(repos["main"])
+
+    found = collect(files_in(claude, codex_dir), since=SINCE, scope=scope, teammate="dime")
+    assert kept_ids(found) == ["cc-11111111-0000-4000-8000-000000000001"]
+    assert found.skipped == {"headless (live bridge) session": 2}
+
+    everything = collect(
+        files_in(claude, codex_dir), since=SINCE, scope=scope, teammate="dime", include_headless=True
+    )
+    assert len(everything.sessions) == 3
 
 
 def test_subagent_logs_are_not_sessions(repos: dict[str, Path], tmp_path: Path) -> None:
