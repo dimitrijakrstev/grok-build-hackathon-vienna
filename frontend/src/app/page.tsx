@@ -8,6 +8,7 @@ import { useCardDrag } from "@/components/useCardDrag";
 import { Modal, PageHead } from "@/components/ui";
 import type { Task, TaskStatus } from "@/lib/contract";
 import { COLUMNS } from "@/lib/format";
+import { usePinnedTaskIds } from "@/lib/pinnedTasks";
 import { useFactory } from "@/lib/useFactory";
 
 const COLUMN_DOT: Record<TaskStatus, string> = {
@@ -26,6 +27,7 @@ const COLUMN_EMPTY: Record<TaskStatus, string> = {
 
 export default function BoardPage() {
   const { snapshot } = useFactory();
+  const pinnedIds = usePinnedTaskIds();
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState<{ task: Task; to: TaskStatus } | null>(null);
   const onDrop = useCallback((task: Task, to: TaskStatus) => setPending({ task, to }), []);
@@ -35,7 +37,6 @@ export default function BoardPage() {
 
   const tasks = snapshot.tasks;
   const live = snapshot.runs.filter((r) => r.status === "running" || r.status === "needs_input").length;
-  const liveRuns = new Set(snapshot.runs.filter((r) => r.mode === "live_bridge").map((r) => r.id));
   const waiting = snapshot.tasks.filter((t) => t.status === "needs_input").length;
 
   return (
@@ -63,7 +64,14 @@ export default function BoardPage() {
         {COLUMNS.map((col) => {
           const list = tasks
             .filter((t) => t.status === col.status)
-            .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+            .sort((a, b) => {
+              const pin = Number(pinnedIds.includes(b.id)) - Number(pinnedIds.includes(a.id));
+              if (pin) return pin;
+              const aPin = pinnedIds.indexOf(a.id);
+              const bPin = pinnedIds.indexOf(b.id);
+              if (aPin !== -1 && bPin !== -1) return aPin - bPin;
+              return b.updated_at.localeCompare(a.updated_at);
+            });
           return (
             <section
               key={col.status}
@@ -85,7 +93,7 @@ export default function BoardPage() {
                     style={{ height: drag.height }}
                   />
                 ) : (
-                  <TaskCard key={t.id} task={t} onPointerDown={t.run_id && liveRuns.has(t.run_id) ? undefined : (e) => begin(e, t)} />
+                  <TaskCard key={t.id} task={t} onPointerDown={(e) => begin(e, t)} />
                 )
               ))}
               {overCol === col.status && (
@@ -151,14 +159,16 @@ function NewTaskDialog({ onClose }: { onClose: () => void }) {
   const { snapshot, createTask } = useFactory();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [assignee, setAssignee] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [assignees, setAssignees] = useState<string[]>([]);
   const submit = async () => {
-    if (!title.trim() || sending) return;
-    setSending(true);
-    const ok = await createTask({ title: title.trim(), description: description.trim(), assignee_id: assignee });
-    setSending(false);
-    if (ok) onClose();
+    if (!title.trim()) return;
+    await createTask({
+      title: title.trim(),
+      description: description.trim(),
+      assignee_id: assignees[0] ?? null,
+      assignee_ids: assignees,
+    });
+    onClose();
   };
   return (
     <Modal title="New task" onClose={onClose}>
@@ -179,13 +189,13 @@ function NewTaskDialog({ onClose }: { onClose: () => void }) {
         </label>
         <div className="flex flex-col gap-2">
           <span className="label">Assign to</span>
-          <AssigneePicker people={snapshot?.teammates ?? []} value={assignee} onChange={setAssignee} />
+          <AssigneePicker people={snapshot?.teammates ?? []} value={assignees} onChange={setAssignees} />
         </div>
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={!title.trim() || sending}>
+          <button className="btn btn-primary" disabled={!title.trim()}>
             Create task
           </button>
         </div>

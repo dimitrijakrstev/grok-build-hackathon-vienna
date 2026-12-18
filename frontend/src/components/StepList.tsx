@@ -22,23 +22,18 @@ export function StepList({
   // An answer already shows inside its answered Question card.
   const answered = new Set(questions.filter((q) => q.status === "answered").map((q) => q.answer));
   const steps = toSteps(events.filter((e) => !(e.kind === "answer" && answered.has(e.text))));
-  // The server stamps a Question with the time of its event.
-  const questionFor = (e: RunEvent) => questions.find((q) => Date.parse(q.created_at) === Date.parse(e.ts));
-  const shown = new Set(events.filter((e) => e.kind === "question").map((e) => questionFor(e)?.id));
-  const unmatched = questions.filter((q) => q.status === "open" && !shown.has(q.id));
+  // Questions are matched to their event by order: the n-th question event is the n-th Question.
+  const sortedQ = [...questions].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let qi = 0;
   return (
     <ol className="flex flex-col gap-1">
       {steps.map((step) => {
         const ids = step.kind === "event" ? [step.event.id] : step.events.map((e) => e.id);
         const key = ids[0];
         const pinned = notes.filter((n) => n.anchor.kind === "run_step" && n.anchor.event_id && ids.includes(n.anchor.event_id));
-        const q = step.kind === "event" && step.event.kind === "question" ? questionFor(step.event) : undefined;
+        const q = step.kind === "event" && step.event.kind === "question" ? sortedQ[qi++] : undefined;
         return (
-          <li key={key} id={`step-${key}`} className="group/step relative scroll-mt-24 rounded-xl px-3 py-2 target:bg-hover has-[:target]:bg-hover hover:bg-[#fcfcfc]">
-            {/* Evidence can point at any step inside a collapsed group. */}
-            {ids.slice(1).map((id) => (
-              <span key={id} id={`step-${id}`} className="absolute top-0 scroll-mt-24" />
-            ))}
+          <li key={key} id={`step-${key}`} className="group/step relative scroll-mt-24 rounded-xl px-3 py-2 hover:bg-[#fcfcfc]">
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <StepBody step={step} run={run} question={q} />
@@ -58,11 +53,6 @@ export function StepList({
           </li>
         );
       })}
-      {unmatched.map((q) => (
-        <li key={q.id} className="px-3 py-2">
-          <QuestionCard question={q} steerable={run.steerable} />
-        </li>
-      ))}
     </ol>
   );
 }

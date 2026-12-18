@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, Check, ChevronsUpDown, Gauge, KanbanSquare, ListTree, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, UserRound, WifiOff } from "lucide-react";
-import { usd } from "@/lib/format";
-import { useFactory, useIsClient, type Connection } from "@/lib/useFactory";
+import { BarChart3, Boxes, Gauge, KanbanSquare, ListTree, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plug, ShieldCheck, Sparkles, Sun, UserRound, WifiOff } from "lucide-react";
+import { STATUS, effectiveStatus, useProfile } from "@/lib/useProfile";
+import { useFactory, useIsClient, useNow, type Connection } from "@/lib/useFactory";
 import { Avatar, ImploaMark, Skeleton, Spinner } from "./ui";
 
 const NAV = [
@@ -31,6 +31,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   // Render nothing data-driven on the server: every screen is live client state.
   if (!isClient) return <LoadingShell />;
+  if (pathname === "/sign-out") return <>{children}</>;
 
   const needsInput = snapshot?.tasks.filter((t) => t.status === "needs_input").length ?? 0;
   const toReview = snapshot?.proposals.filter((p) => p.status === "needs_review").length ?? 0;
@@ -103,24 +104,58 @@ export function Shell({ children }: { children: ReactNode }) {
 /** Global strips: REPLAY on everything, lost connection. */
 function StatusStrip() {
   const { snapshot, connection } = useFactory();
-  if (!snapshot) return null;
-  return (
-    <>
-      {snapshot.mode === "replay" && (
-        <div className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-[15px] font-semibold tracking-wide text-white">
-          REPLAY · a recorded stream from earlier today, not live
-        </div>
-      )}
-      {connection === "disconnected" && (
-        <div className="flex items-center justify-center gap-2 bg-red-bg px-4 py-2 text-[15px] font-medium text-red">
-          <WifiOff size={16} /> Lost the server. Showing the last state; reconnecting…
-        </div>
-      )}
-    </>
-  );
+  if (snapshot?.mode === "replay")
+    return (
+      <div className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-[15px] font-semibold tracking-wide text-white">
+        REPLAY · a recorded stream from earlier today, not live
+      </div>
+    );
+  if (connection === "disconnected" && snapshot)
+    return (
+      <div className="flex items-center justify-center gap-2 bg-red-bg px-4 py-2 text-[15px] font-medium text-red">
+        <WifiOff size={16} /> Lost the server. Showing the last state; reconnecting…
+      </div>
+    );
+  return null;
 }
 
 const COLLAPSED_KEY = "factory.sidebar-collapsed";
+const THEME_KEY = "factory.theme";
+
+function applyTheme(theme: "light" | "dark") {
+  document.documentElement.dataset.theme = theme;
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  useEffect(() => {
+    const saved = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+    setTheme(saved);
+    applyTheme(saved);
+  }, []);
+  const dark = theme === "dark";
+  return (
+    <button
+      type="button"
+      className="icon-btn size-8 text-ink-3 hover:text-ink"
+      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+      title={dark ? "Light mode" : "Dark mode"}
+      aria-pressed={dark}
+      onClick={() => {
+        const next = dark ? "light" : "dark";
+        setTheme(next);
+        applyTheme(next);
+        try {
+          localStorage.setItem(THEME_KEY, next);
+        } catch {
+          /* keep it for this page only */
+        }
+      }}
+    >
+      {dark ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
+  );
+}
 
 /** Sidebar open or closed. Remembered per browser; first visit closes it on screens under 1280px. */
 function useCollapsed() {
@@ -146,160 +181,101 @@ function useCollapsed() {
 }
 
 const MENU = [
+  { href: "/profile", label: "Profile", icon: UserRound },
   { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
   { href: "/stats", label: "My Stats", icon: BarChart3 },
+  { href: "/connections", label: "Connections", icon: Plug },
 ] as const;
 
-/** Sidebar footer: connection dot, Grok spend, presence avatars and teammate switcher. */
+/** The signed-in user's circle. Same place when the sidebar is wide or narrow. */
 function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const { snapshot, connection, me, setMe, pickerOpen, setPickerOpen } = useFactory();
+  const { connection } = useFactory();
+  const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const c = CONN[connection];
-  const teammates = snapshot?.teammates ?? [];
-  const current = teammates.find((t) => t.id === me) ?? null;
-  const online = teammates.filter((t) => t.online);
+  const me = useProfile();
+  const now = useNow(30_000);
+  const st = STATUS[effectiveStatus(me, new Date(now))];
 
   useEffect(() => {
-    if (!pickerOpen) return;
-    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setPickerOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setPickerOpen(false);
+    if (!open) return;
+    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", esc);
     return () => {
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", esc);
     };
-  }, [pickerOpen, setPickerOpen]);
+  }, [open]);
 
   return (
-    <div ref={box} className="relative flex flex-col gap-2.5 pt-3">
+    <div
+      ref={box}
+      className={`relative flex px-1.5 pt-2 ${
+        collapsed ? "flex-col items-center gap-2" : "flex-row items-center justify-between gap-2"
+      }`}
+    >
       <button
-        className="icon-btn size-8 text-ink-3 hover:text-ink group-data-[collapsed]/shell:mx-auto"
-        onClick={onToggle}
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        className="relative rounded-full ring-offset-2 ring-offset-canvas transition-shadow hover:ring-2 hover:ring-line-strong focus-visible:ring-2 focus-visible:ring-ink"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={`${me.name} · ${st.label} · server: ${c.label}`}
       >
-        {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        <Avatar teammate={me} size={40} />
+        {/* The user's own status (Profile page); server status is in the tooltip and Admin Panel. */}
+        <span className={`absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full ring-2 ring-canvas ${st.dot}`} />
       </button>
-      <div className="flex flex-col gap-2 px-2 group-data-[collapsed]/shell:hidden">
-        <div className="flex items-center justify-between gap-2 text-[15px]">
-          <span className="flex items-center gap-2 text-ink-2">
-            <span className={`size-2.5 shrink-0 rounded-full ${c.dot}`} />
-            {c.label}
-          </span>
-          {snapshot && (
-            <span className="text-ink-3 tabular-nums" title="Total Grok spend on this server">
-              Grok {usd(snapshot.grok_spend_usd)}
-            </span>
-          )}
-        </div>
-        {snapshot && (
-          <div className="flex items-center gap-2" aria-label="Online teammates">
-            {online.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                {online.map((t) => (
-                  <span key={t.id} className="relative inline-flex" title={`${t.name} · Online`}>
-                    <Avatar teammate={t} size={26} />
-                    <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-green ring-2 ring-canvas" />
-                  </span>
-                ))}
-              </div>
-            )}
-            <span className="truncate text-[15px] text-ink-3">
-              {online.length > 0 ? `${online.length} online` : "No one online"}
-            </span>
-          </div>
-        )}
-      </div>
-
-      <div className="flex group-data-[collapsed]/shell:justify-center">
+      <span className={`flex items-center gap-1 ${collapsed ? "flex-col" : ""}`}>
+        <ThemeToggle />
         <button
-          type="button"
-          className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors group-data-[collapsed]/shell:w-auto group-data-[collapsed]/shell:rounded-full group-data-[collapsed]/shell:border-transparent group-data-[collapsed]/shell:bg-transparent group-data-[collapsed]/shell:p-0 ${
-            current
-              ? "border-line bg-card hover:bg-hover"
-              : "border-amber-line bg-amber-bg/70 hover:bg-amber-bg"
-          }`}
-          onClick={() => setPickerOpen(!pickerOpen)}
-          aria-haspopup="menu"
-          aria-expanded={pickerOpen}
-          title={current ? `${current.name} · ${c.label}` : `Pick teammate · ${c.label}`}
+          className="icon-btn size-8 text-ink-3 hover:text-ink"
+          onClick={onToggle}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
-          <span className="relative shrink-0">
-            {current ? (
-              <Avatar teammate={current} size={36} />
-            ) : (
-              <span className="grid size-9 place-items-center rounded-full bg-amber-bg text-amber">
-                <UserRound size={19} />
-              </span>
-            )}
-            <span className={`absolute -right-0.5 -bottom-0.5 hidden size-3 rounded-full ring-2 ring-canvas group-data-[collapsed]/shell:block ${c.dot}`} />
-          </span>
-          <span className="min-w-0 flex-1 leading-tight group-data-[collapsed]/shell:hidden">
-            <span className="block truncate text-[15px] font-semibold text-ink">
-              {current ? current.name : "Pick teammate"}
-            </span>
-            <span className={`block truncate text-[15px] ${current ? "text-ink-3" : "text-amber"}`}>
-              {current ? current.role : "Choose who you are"}
-            </span>
-          </span>
-          <ChevronsUpDown size={16} className={`shrink-0 group-data-[collapsed]/shell:hidden ${current ? "text-ink-3" : "text-amber"}`} />
+          {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
         </button>
-      </div>
+      </span>
 
-      {pickerOpen && (
-        <div role="menu" className="card rise absolute bottom-full left-0 z-40 mb-2 w-full min-w-60 p-1.5 shadow-xl">
-          <div className="pb-1">
-            <p className="px-2.5 pt-1.5 pb-1 text-[15px] font-medium text-ink-3">Act as teammate</p>
-            {teammates.length === 0 ? (
-              <p className="px-2.5 py-2 text-[15px] text-ink-3">Waiting for server…</p>
-            ) : (
-              teammates.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={me === t.id}
-                  onClick={() => {
-                    setMe(t.id);
-                    setPickerOpen(false);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[15px] transition-colors hover:bg-hover ${
-                    me === t.id ? "bg-hover font-semibold" : ""
-                  }`}
-                >
-                  <span className="relative shrink-0">
-                    <Avatar teammate={t} size={30} />
-                    {t.online && (
-                      <span
-                        className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-green ring-2 ring-card"
-                        title="Online"
-                      />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block truncate">{t.name}</span>
-                    <span className="block truncate text-[15px] font-normal text-ink-3">{t.role}</span>
-                  </span>
-                  {me === t.id && <Check size={17} className="shrink-0 text-ink" />}
-                </button>
-              ))
-            )}
+      {open && (
+        <div role="menu" className="card rise absolute bottom-full left-1.5 z-40 mb-2 w-64 p-1.5 shadow-xl">
+          <div className="flex items-center gap-3 px-2.5 pt-2 pb-3">
+            <Avatar teammate={me} size={40} />
+            <div className="min-w-0 leading-tight">
+              <p className="truncate font-semibold">{me.name}</p>
+              <p className="truncate text-[15px] text-ink-3">{me.title}</p>
+              <p className={`flex items-center gap-1.5 text-[15px] font-medium ${st.text}`}>
+                <span className={`size-2 rounded-full ${st.dot}`} /> {st.label}
+              </p>
+            </div>
           </div>
-          <div className="border-t border-line pt-1">
+          <div className="border-t border-line py-1">
             {MENU.map(({ href, label, icon: Icon }) => (
               <Link
                 key={href}
                 href={href}
                 role="menuitem"
-                onClick={() => setPickerOpen(false)}
+                onClick={() => setOpen(false)}
                 className={`flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] hover:bg-hover ${pathname === href ? "font-semibold" : ""}`}
               >
                 <Icon size={18} className="text-ink-2" />
                 {label}
               </Link>
             ))}
+          </div>
+          <div className="border-t border-line pt-1">
+            <Link
+              href="/sign-out"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] font-medium text-red hover:bg-red-bg"
+            >
+              <LogOut size={18} />
+              Sign Out
+            </Link>
           </div>
         </div>
       )}

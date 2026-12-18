@@ -36,11 +36,11 @@ export default function ScorersPage() {
           <section className="flex flex-col gap-3">
             <h2 className="eyebrow">Recurring failures</h2>
             {snapshot.clusters.map((c) => (
-              <div key={c.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-red/30 bg-red-bg px-5 py-4">
-                <span className="size-3 shrink-0 rounded-full bg-red" />
+              <div key={c.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-[#5c1212] bg-[#7f1d1d] px-5 py-4 text-white">
+                <span className="size-3 shrink-0 rounded-full bg-white" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-lg font-semibold text-red">{c.title}</p>
-                  <p className="text-[15px] text-[#7f1d1d]">
+                  <p className="text-lg font-semibold text-white">{c.title}</p>
+                  <p className="text-[15px] text-white">
                     {c.run_ids.length} runs · {c.teammate_ids.length} teammates · <b>{usd(c.wasted_usd)} wasted</b> · {SCORERS[c.scorer as ScorerName]?.label ?? c.scorer}
                   </p>
                 </div>
@@ -100,7 +100,7 @@ export default function ScorersPage() {
                   <li key={r.id} className="flex items-start gap-4 px-5 py-4">
                     <ScoreRing scores={rs} size={40} />
                     <div className="min-w-0 flex-1">
-                      <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className="block truncate text-base font-semibold hover:underline">
+                      <Link href={`/runs/${r.id}`} className="block truncate text-base font-semibold hover:underline">
                         {r.title}
                       </Link>
                       {fails.length === 0 ? (
@@ -112,7 +112,7 @@ export default function ScorersPage() {
                               <span className="badge border-red/30 bg-red-bg text-red">Fail · {SCORERS[s.scorer].label}</span>
                               <span className="text-[15px] font-medium">{s.classification}</span>
                               {s.evidence[0] && (
-                                <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}#step-${s.evidence[0].event_id}`} className="rounded-md bg-hover px-2 py-0.5 font-mono text-[15px] text-ink-2 hover:bg-line">
+                                <Link href={`/runs/${r.id}#step-${s.evidence[0].event_id}`} className="rounded-md bg-hover px-2 py-0.5 font-mono text-[15px] text-ink-2 hover:bg-line">
                                   {s.evidence[0].excerpt}
                                 </Link>
                               )}

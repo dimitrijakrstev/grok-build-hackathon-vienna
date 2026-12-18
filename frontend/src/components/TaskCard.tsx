@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type PointerEvent as ReactPointerEvent } from "react";
-import { MessageCircleQuestion, MoreHorizontal } from "lucide-react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { MessageCircleQuestion, Pin } from "lucide-react";
 import type { Task } from "@/lib/contract";
-import { COLUMNS, ago } from "@/lib/format";
+import { ago } from "@/lib/format";
+import { isTaskPinned, toggleTaskPin, usePinnedTaskIds } from "@/lib/pinnedTasks";
+import { assigneeIdsFor, useTaskAssignees } from "@/lib/taskAssignees";
 import { useFactory, useNow } from "@/lib/useFactory";
-import { NoteCount, PinNoteButton } from "./notes";
+import { CardMenu } from "./CardMenu";
+import { NoteCount } from "./notes";
 import { Avatar, HarnessBadge, ModeBadge, PreventedBadge, ScoreRing, useTeammate } from "./ui";
 
 export function TaskCard({
@@ -19,33 +22,36 @@ export function TaskCard({
   /** The copy that follows the cursor while dragging: no entry animation, no actions. */
   floating?: boolean;
 }) {
-  const { snapshot, events, patchTask } = useFactory();
+  const { snapshot, events } = useFactory();
   const now = useNow();
-  const [menu, setMenu] = useState(false);
-  const assignee = useTeammate(task.assignee_id);
+  const assigneeIds = assigneeIdsFor(task, useTaskAssignees());
   const run = snapshot?.runs.find((r) => r.id === task.run_id);
   const scores = snapshot?.scores.filter((s) => s.run_id === run?.id) ?? [];
   const notes = snapshot?.notes.filter((n) => n.anchor.task_id === task.id || (run && n.anchor.run_id === run.id)) ?? [];
   const question = snapshot?.questions.find((q) => q.status === "open" && (q.task_id === task.id || q.run_id === run?.id));
   const prevented = !!run && (events[run.id] ?? []).some((e) => e.kind === "blocked");
   const glow = task.status === "needs_input";
-  const liveRun = run?.mode === "live_bridge"; // the server keeps this card in its run's column
+  const pinned = isTaskPinned(task.id, usePinnedTaskIds());
 
   const body = (
     <>
       <div className="flex items-start gap-2.5">
         <h3 className="min-w-0 flex-1 text-base leading-snug font-semibold">{task.title}</h3>
-        <Avatar teammate={assignee} size={30} />
+        <span className="flex shrink-0 items-center">
+          {assigneeIds.map((id, i) => (
+            <AssigneeAvatar key={id} id={id} stacked={i > 0} />
+          ))}
+        </span>
       </div>
 
       {run ? (
-        <p className="mt-1.5 line-clamp-2 text-[15px] text-ink-2">{run.summary ?? <span className="text-ink-3">No summary yet</span>}</p>
+        <p className="mt-1.5 line-clamp-2 text-[15px] text-ink-2">{run.summary ?? <span className="text-ink-3">Summary coming from Grok…</span>}</p>
       ) : (
-        <p className="mt-1.5 text-[15px] text-ink-3">{task.description || (assignee ? "No run yet" : "Unassigned")}</p>
+        <p className="mt-1.5 text-[15px] text-ink-3">{task.description || (assigneeIds.length ? "No run yet" : "Unassigned")}</p>
       )}
 
       {question && (
-        <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-bg px-3 py-2.5 text-[15px] text-[#6b3d00]">
+        <div className="question-copy mt-3 flex items-start gap-2 rounded-xl bg-amber-bg px-3 py-2.5 text-[15px] text-[#6b3d00]">
           <MessageCircleQuestion size={17} className="mt-0.5 shrink-0 text-amber" />
           <span className="line-clamp-2">{question.prompt}</span>
         </div>
@@ -55,7 +61,6 @@ export function TaskCard({
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <ModeBadge run={run} />
           <HarnessBadge harness={run.harness} />
-          {run.status === "failed" && <span className="badge border-red bg-red-bg text-red">Failed</span>}
           {prevented && <PreventedBadge />}
         </div>
       )}
@@ -73,57 +78,48 @@ export function TaskCard({
     <div
       onPointerDown={onPointerDown}
       onDragStart={(e) => e.preventDefault()}
-      className={`group card relative bg-card transition-shadow select-none hover:shadow-md ${onPointerDown ? "cursor-grab active:cursor-grabbing" : ""} ${
+      className={`group card relative cursor-grab bg-card transition-shadow select-none hover:shadow-md active:cursor-grabbing ${
         floating ? "shadow-2xl" : "rise"
       } ${glow ? "glow" : ""}`}
     >
       {run ? (
-        <Link href={`/runs/detail?id=${encodeURIComponent(run.id)}`} draggable={false} className="block p-4">
+        <Link href={`/runs/${run.id}`} draggable={false} className="block p-4">
           {body}
         </Link>
       ) : (
         <div className="p-4">{body}</div>
       )}
-      <div className={`${floating ? "hidden" : ""} absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100`}>
-        <PinNoteButton compact anchor={{ kind: "task", task_id: task.id, run_id: run?.id ?? null }} defaultFor={task.assignee_id} where="this task" />
-        <div className="relative">
-          <button className="icon-btn size-8 bg-card" title={liveRun ? "Reassign" : "Move or reassign"} onClick={() => setMenu((m) => !m)}>
-            <MoreHorizontal size={16} />
-          </button>
-          {menu && (
-            <div className="card absolute right-0 bottom-10 z-20 w-60 p-1.5 shadow-lg" onMouseLeave={() => setMenu(false)}>
-              {!liveRun && <p className="px-3 py-1.5 text-[15px] text-ink-3">Move to</p>}
-              {(liveRun ? [] : COLUMNS.filter((c) => c.status !== task.status)).map((c) => (
-                <button
-                  key={c.status}
-                  className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover"
-                  onClick={() => {
-                    patchTask(task.id, { status: c.status });
-                    setMenu(false);
-                  }}
-                >
-                  {c.label}
-                </button>
-              ))}
-              <p className={`px-3 pb-1.5 text-[15px] text-ink-3 ${liveRun ? "pt-1.5" : "mt-1 border-t border-line pt-2.5"}`}>Assign to</p>
-              {snapshot?.teammates
-                .filter((t) => t.id !== task.assignee_id)
-                .map((t) => (
-                  <button
-                    key={t.id}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[15px] hover:bg-hover"
-                    onClick={() => {
-                      patchTask(task.id, { assignee_id: t.id });
-                      setMenu(false);
-                    }}
-                  >
-                    <Avatar teammate={t} size={24} /> {t.name}
-                  </button>
-                ))}
-            </div>
-          )}
-        </div>
+      <div
+        className={`${floating ? "hidden" : ""} absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 transition-opacity ${
+          pinned ? "opacity-100" : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+        }`}
+      >
+        <button
+          type="button"
+          className={`icon-btn size-8 ${pinned ? "text-ink" : ""}`}
+          title={pinned ? "Unpin from top of this column" : "Pin to top of this column"}
+          aria-pressed={pinned}
+          aria-label={pinned ? "Unpin from top of this column" : "Pin to top of this column"}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleTaskPin(task.id);
+          }}
+        >
+          <Pin size={15} className={pinned ? "fill-ink" : undefined} />
+        </button>
+        <CardMenu task={task} hasRun={!!run} />
       </div>
     </div>
+  );
+}
+
+function AssigneeAvatar({ id, stacked }: { id: string; stacked: boolean }) {
+  const teammate = useTeammate(id);
+  return (
+    <span className={stacked ? "-ml-2" : undefined}>
+      <Avatar teammate={teammate} size={30} ring={stacked} />
+    </span>
   );
 }

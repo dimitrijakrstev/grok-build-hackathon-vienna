@@ -8,7 +8,7 @@ import { useFactory, useNow } from "@/lib/useFactory";
 import { Spinner, useTeammate } from "./ui";
 
 export function QuestionCard({ question, steerable }: { question: Question; steerable: boolean }) {
-  const { answerQuestion, me, setPickerOpen } = useFactory();
+  const { answerQuestion } = useFactory();
   const now = useNow();
   const [text, setText] = useState("");
   const [sending, setSending] = useState<string | null>(null);
@@ -17,9 +17,9 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
   const send = async (answer: string) => {
     if (!answer.trim() || sending) return;
     setSending(answer);
-    const ok = await answerQuestion(question, answer.trim());
+    await answerQuestion(question, answer.trim());
     setSending(null);
-    if (ok) setText("");
+    setText("");
   };
 
   if (question.status === "answered")
@@ -50,14 +50,6 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
       <p className="text-lg leading-snug font-medium">{question.prompt}</p>
       {steerable ? (
         <>
-          {!me && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-line bg-amber-bg/60 px-3.5 py-2.5 text-[15px] text-ink">
-              <span>Pick your teammate before answering so the agent knows who replied.</span>
-              <button type="button" className="btn btn-sm border-ink" onClick={() => setPickerOpen(true)}>
-                Pick teammate
-              </button>
-            </div>
-          )}
           {question.options.length > 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
               {question.options.map((o) => (

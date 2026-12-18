@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useParams } from "next/navigation";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronLeft, Eye, ExternalLink, PanelRight } from "lucide-react";
 import { NoteCard, PinNoteButton } from "@/components/notes";
 import { StepList } from "@/components/StepList";
@@ -21,18 +21,9 @@ const STATUS: Record<Run["status"], { label: string; cls: string }> = {
 const TABS = ["Timeline", "Scores", "Notes", "Artifacts"] as const;
 type Tab = (typeof TABS)[number];
 
-// A static route (/runs/detail?id=…) so the board builds with `output: "export"`.
 export default function RunDetailPage() {
-  return (
-    <Suspense fallback={null}>
-      <RunDetail />
-    </Suspense>
-  );
-}
-
-function RunDetail() {
-  const id = useSearchParams().get("id") ?? "";
-  const { snapshot, snapshotVersion, events, loadEvents } = useFactory();
+  const { id } = useParams<{ id: string }>();
+  const { snapshot, events, loadEvents } = useFactory();
   const now = useNow();
   const [drawer, setDrawer] = useState(true);
   const [tab, setTab] = useState<Tab>("Timeline");
@@ -40,26 +31,17 @@ function RunDetail() {
   const owner = useTeammate(run?.teammate_id);
   const scroller = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);
-  const jumped = useRef(false);
   const stepCount = events[id]?.length ?? 0;
 
   // Chat-like: open at the latest step and follow new ones unless the reader scrolled up.
   useLayoutEffect(() => {
-    // A link to one step (evidence on the Scorers page) wins once, when that step has loaded.
-    const target = jumped.current || !window.location.hash ? null : document.getElementById(window.location.hash.slice(1));
-    if (target) {
-      jumped.current = true;
-      pinnedToBottom.current = false;
-      target.scrollIntoView();
-      return;
-    }
     const el = scroller.current;
     if (el && pinnedToBottom.current) el.scrollTop = el.scrollHeight;
   }, [stepCount, id]);
 
   useEffect(() => {
-    if (id && snapshotVersion > 0) loadEvents(id);
-  }, [id, snapshotVersion, loadEvents]);
+    if (id) loadEvents(id);
+  }, [id, loadEvents]);
 
   if (!snapshot) return null;
   if (!run)
@@ -75,11 +57,7 @@ function RunDetail() {
   const questions = snapshot.questions.filter((q) => q.run_id === run.id);
   const scores = snapshot.scores.filter((s) => s.run_id === run.id);
   const runNotes = snapshot.notes.filter((n) => n.anchor.run_id === run.id || (run.task_id && n.anchor.task_id === run.task_id));
-  // A diff-line note belongs to a proposal, not to one run: it shows on each of the developer's runs until seen.
-  const diffNotes = snapshot.notes.filter(
-    (n) => n.anchor.kind === "diff_line" && n.for_teammate_id === run.teammate_id && !n.seen_at && !runNotes.includes(n),
-  );
-  const forOwner = [...diffNotes, ...runNotes.filter((n) => n.for_teammate_id === run.teammate_id && n.anchor.kind !== "run_step")];
+  const forOwner = runNotes.filter((n) => n.for_teammate_id === run.teammate_id && n.anchor.kind !== "run_step");
   const task = snapshot.tasks.find((t) => t.id === run.task_id);
   const prevented = evs.some((e) => e.kind === "blocked");
   const st = STATUS[run.status];
@@ -114,16 +92,6 @@ function RunDetail() {
 
       <div className={`grid min-h-0 flex-1 ${drawer ? "grid-cols-[1fr_400px] max-xl:grid-cols-[1fr_340px]" : "grid-cols-1"}`}>
         <div className="flex min-h-0 flex-col">
-          {forOwner.length > 0 && (
-            <section className="max-h-[40%] shrink-0 overflow-y-auto border-b border-line px-6 py-4">
-              <div className="mx-auto flex max-w-3xl flex-col gap-2">
-                <p className="eyebrow">Notes for {owner?.name}</p>
-                {forOwner.map((n) => (
-                  <NoteCard key={n.id} note={n} showWhere />
-                ))}
-              </div>
-            </section>
-          )}
           <div
             ref={scroller}
             className="min-h-0 flex-1 overflow-y-auto"
@@ -133,6 +101,15 @@ function RunDetail() {
             }}
           >
             <div className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-6">
+              {forOwner.length > 0 && (
+                <section className="flex flex-col gap-2">
+                  <p className="eyebrow">Notes for {owner?.name}</p>
+                  {forOwner.map((n) => (
+                    <NoteCard key={n.id} note={n} showWhere />
+                  ))}
+                </section>
+              )}
+
               {run.summary && (
                 <p className="rounded-xl border border-line px-4 py-3 text-base text-ink-2">
                   <span className="mr-2 text-[15px] font-semibold text-ink-3">Grok summary</span>
@@ -140,7 +117,7 @@ function RunDetail() {
                 </p>
               )}
 
-              {evs.length || questions.some((q) => q.status === "open") ? (
+              {evs.length ? (
                 <StepList run={run} events={evs} questions={questions} notes={runNotes} />
               ) : (
                 <Empty
@@ -169,12 +146,7 @@ function RunDetail() {
               {tab === "Scores" && <Scores scores={scores} />}
               {tab === "Notes" && (
                 <div className="flex flex-col gap-3">
-                  {/* The server needs task_id for a task note, or run_id + event_id for a step note. */}
-                  {run.task_id ? (
-                    <PinNoteButton anchor={{ kind: "task", task_id: run.task_id, run_id: run.id }} defaultFor={run.teammate_id} where="this run" />
-                  ) : evs.length > 0 ? (
-                    <PinNoteButton anchor={{ kind: "run_step", run_id: run.id, event_id: evs[evs.length - 1].id }} defaultFor={run.teammate_id} where="the latest step" />
-                  ) : null}
+                  <PinNoteButton anchor={{ kind: "task", task_id: run.task_id, run_id: run.id }} defaultFor={run.teammate_id} where="this run" />
                   {runNotes.length ? runNotes.map((n) => <NoteCard key={n.id} note={n} showWhere />) : <Empty title="No sticky notes" hint="Pin one on a step or on the run." />}
                 </div>
               )}
@@ -188,9 +160,8 @@ function RunDetail() {
 }
 
 function FollowUp({ run }: { run: Run }) {
-  const { followUp, me, setPickerOpen } = useFactory();
+  const { followUp } = useFactory();
   const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
   const active = run.status === "running" || run.status === "needs_input";
   if (!run.steerable)
     return (
@@ -202,36 +173,24 @@ function FollowUp({ run }: { run: Run }) {
   return (
     <form
       className="border-t border-line px-6 py-4"
-      onSubmit={async (e) => {
+      onSubmit={(e) => {
         e.preventDefault();
-        if (!text.trim() || sending) return;
-        setSending(true);
-        const ok = await followUp(run.id, text.trim());
-        setSending(false);
-        if (ok) setText("");
+        if (!text.trim()) return;
+        followUp(run.id, text.trim());
+        setText("");
       }}
     >
-      <div className="mx-auto flex max-w-3xl flex-col gap-2">
-        {active && !me && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-line bg-amber-bg/60 px-3.5 py-2 text-[15px] text-ink">
-            <span>Pick your teammate to send a follow-up.</span>
-            <button type="button" className="btn btn-sm border-ink" onClick={() => setPickerOpen(true)}>
-              Pick teammate
-            </button>
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          <input
-            className="field h-12"
-            placeholder={active ? (me ? "Follow up: steer the agent…" : "Pick your teammate to send a follow-up…") : "This run has finished"}
-            value={text}
-            disabled={!active || sending}
-            onChange={(e) => setText(e.target.value)}
-          />
-          <button className="btn btn-primary size-12 px-0" disabled={!active || !text.trim() || sending} aria-label="Send follow-up">
-            <ArrowUp size={19} />
-          </button>
-        </div>
+      <div className="mx-auto flex max-w-3xl items-center gap-2">
+        <input
+          className="field h-12"
+          placeholder={active ? "Follow up: steer the agent…" : "This run has finished"}
+          value={text}
+          disabled={!active}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button className="btn btn-primary size-12 px-0" disabled={!active || !text.trim()} aria-label="Send follow-up">
+          <ArrowUp size={19} />
+        </button>
       </div>
     </form>
   );

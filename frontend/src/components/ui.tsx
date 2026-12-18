@@ -6,6 +6,8 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { Harness, Run, ScoreResult, Teammate } from "@/lib/contract";
 import { HARNESS, initials, runBadge, tile, type Badge } from "@/lib/format";
+import { CURRENT_USER } from "@/lib/profile";
+import { useProfile } from "@/lib/useProfile";
 import { useFactory } from "@/lib/useFactory";
 
 export function ImploaMark({ size = 22 }: { size?: number }) {
@@ -49,7 +51,7 @@ export function Avatar({
   return (
     <span
       title={teammate.name}
-      className={`inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ringCls}`}
+      className={`avatar-tile inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ringCls}`}
       style={{ width: size, height: size, background: tile(teammate.id), fontSize: Math.max(15, size * 0.4) }}
     >
       {initials(teammate.name).slice(0, size < 38 ? 1 : 2)}
@@ -57,9 +59,10 @@ export function Avatar({
   );
 }
 
-export function useTeammate(id: string | null | undefined): Teammate | undefined {
+export function useTeammate(id: string | null | undefined): (Pick<Teammate, "id" | "name" | "role"> & { avatar?: string }) | undefined {
   const { snapshot } = useFactory();
-  if (!id) return undefined;
+  const me = useProfile();
+  if (id === CURRENT_USER.id) return me;
   return snapshot?.teammates.find((t) => t.id === id);
 }
 
@@ -98,12 +101,12 @@ export function ScoreRing({ scores, size = 34 }: { scores: ScoreResult[]; size?:
   const passed = scores.filter((s) => s.passed).length;
   const r = size / 2 - 3;
   const c = 2 * Math.PI * r;
-  const color = total === 0 ? "#d4d4d4" : passed === total ? "var(--color-green)" : "var(--color-red)";
+  const color = total === 0 ? "var(--ring-empty)" : passed === total ? "var(--color-green)" : "var(--color-red)";
   const label = total === 0 ? "Not scored yet" : `${passed} of ${total} scorers passed`;
   return (
     <span className="relative inline-grid shrink-0 place-items-center" title={label} aria-label={label}>
       <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#ececec" strokeWidth={4} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ring-track)" strokeWidth={4} />
         {total > 0 && (
           <circle
             cx={size / 2}

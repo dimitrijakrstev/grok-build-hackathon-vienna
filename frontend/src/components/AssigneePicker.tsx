@@ -1,24 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, Search, X } from "lucide-react";
 import type { Teammate } from "@/lib/contract";
 import { Avatar } from "./ui";
 
-/** Searchable dropdown for one assignee. The chosen person is ticked and tinted green. */
+/** Searchable multi-select. Chosen people stay as removable chips above the list. */
 export function AssigneePicker({
   people,
   value,
   onChange,
 }: {
   people: Teammate[];
-  value: string | null;
-  onChange: (id: string | null) => void;
+  value: string[];
+  onChange: (ids: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  const selected = people.find((p) => p.id === value);
+  const selected = value.map((id) => people.find((p) => p.id === id)).filter((p): p is Teammate => !!p);
   const q = query.trim().toLowerCase();
   const matches = people.filter((p) => !q || p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q));
 
@@ -29,7 +29,8 @@ export function AssigneePicker({
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
 
-  const toggle = (id: string) => onChange(value === id ? null : id);
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  const remove = (id: string) => onChange(value.filter((x) => x !== id));
 
   return (
     <div
@@ -42,27 +43,43 @@ export function AssigneePicker({
         }
       }}
     >
+      {selected.length > 0 && (
+        <ul className="mb-2 flex flex-wrap gap-2">
+          {selected.map((p) => (
+            <li key={p.id} className="flex h-9 items-center gap-2 rounded-full border border-green/40 bg-green-bg py-0 pr-1.5 pl-1">
+              <Avatar teammate={p} size={26} />
+              <span className="max-w-40 truncate text-[15px] font-medium">{p.name}</span>
+              <button
+                type="button"
+                className="icon-btn size-7 text-ink-3"
+                aria-label={`Remove ${p.name}`}
+                title={`Remove ${p.name}`}
+                onClick={() => remove(p.id)}
+              >
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="listbox"
         aria-expanded={open}
         className={`flex h-12 w-full items-center gap-2.5 rounded-xl border px-3 text-left text-base transition-colors ${
-          selected ? "border-green/40 bg-green-bg" : "border-line-strong bg-card hover:bg-hover"
+          selected.length ? "border-green/40 bg-green-bg" : "border-line-strong bg-card hover:bg-hover"
         } ${open ? "ring-2 ring-ink/10" : ""}`}
       >
-        {selected ? (
-          <>
-            <Avatar teammate={selected} size={28} />
-            <span className="min-w-0 flex-1 truncate">
-              <span className="font-medium">{selected.name}</span>
-              <span className="text-ink-3"> · {selected.role}</span>
-            </span>
-            <Check size={18} className="text-green" />
-          </>
-        ) : (
-          <span className="flex-1 text-ink-3">Choose a teammate</span>
-        )}
+        <span className={`min-w-0 flex-1 truncate ${selected.length ? "font-medium" : "text-ink-3"}`}>
+          {selected.length === 0
+            ? "Choose teammates"
+            : selected.length === 1
+              ? selected[0].name
+              : `${selected.length} teammates`}
+        </span>
+        {selected.length > 0 && <Check size={18} className="text-green" />}
         <ChevronDown size={18} className={`shrink-0 text-ink-3 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
@@ -84,9 +101,9 @@ export function AssigneePicker({
               className="h-11 flex-1 bg-transparent text-base outline-none placeholder:text-ink-3"
             />
           </div>
-          <ul role="listbox" className="max-h-64 overflow-y-auto p-1.5">
+          <ul role="listbox" aria-multiselectable="true" className="max-h-64 overflow-y-auto p-1.5">
             {matches.map((p) => {
-              const on = p.id === value;
+              const on = value.includes(p.id);
               return (
                 <li key={p.id}>
                   <button

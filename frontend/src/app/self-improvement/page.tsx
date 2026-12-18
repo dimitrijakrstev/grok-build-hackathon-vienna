@@ -24,7 +24,7 @@ export default function SelfImprovementPage() {
   const drafting = ps.some((p) => p.status === "drafting");
   const count = (s: Proposal["status"]) => ps.filter((p) => p.status === s).length;
   const shown = ps.filter((p) =>
-    tab === "All" ? true : tab === "Applied" ? p.status === "applied" : p.status !== "applied" && p.status !== "rejected",
+    tab === "All" ? true : tab === "Applied" ? p.status === "applied" : p.status === "needs_review" || p.status === "drafting",
   );
   const spent = ps.reduce((a, p) => a + p.grok_cost_usd, 0);
 
@@ -107,7 +107,7 @@ function ProposalCard({ p }: { p: Proposal }) {
   const now = useNow();
   const [applying, setApplying] = useState(false);
   const cluster = snapshot?.clusters.find((c) => c.id === p.cluster_id);
-  const notes = snapshot?.notes.filter((n) => n.anchor.kind === "diff_line" && n.anchor.pr_url === p.pr_url) ?? [];
+  const notes = snapshot?.notes.filter((n) => n.anchor.kind === "diff_line") ?? [];
   const firstOwner = cluster?.teammate_ids[0] ?? null;
   const prevented =
     p.status === "applied" && p.kind === "guardrail"
@@ -128,22 +128,7 @@ function ProposalCard({ p }: { p: Proposal }) {
             <Check size={16} /> Applied · PR merged
           </span>
         ) : p.status === "failed" ? (
-          <>
-            <span className="badge h-9 border-red bg-red-bg px-3.5 text-red">{p.unified_diff ? "PR failed" : "Optimizer failed"}</span>
-            {p.unified_diff && (
-              <button
-                className="btn"
-                disabled={applying}
-                onClick={async () => {
-                  setApplying(true);
-                  await applyProposal(p.id);
-                  setApplying(false);
-                }}
-              >
-                {applying && <Spinner />} Try again
-              </button>
-            )}
-          </>
+          <span className="badge h-9 border-red bg-red-bg px-3.5 text-red">PR creation failed</span>
         ) : p.status === "rejected" ? (
           <span className="badge h-9 px-3.5">Rejected</span>
         ) : (
@@ -182,7 +167,7 @@ function ProposalCard({ p }: { p: Proposal }) {
               const r = snapshot?.runs.find((x) => x.id === id);
               const t = snapshot?.teammates.find((x) => x.id === r?.teammate_id);
               return (
-                <Link key={id} href={`/runs/detail?id=${encodeURIComponent(id)}`} className="badge bg-card pl-1 hover:bg-hover" title={r?.title}>
+                <Link key={id} href={`/runs/${id}`} className="badge bg-card pl-1 hover:bg-hover" title={r?.title}>
                   <Avatar teammate={t} size={22} /> {t?.name ?? id}
                 </Link>
               );
@@ -208,7 +193,7 @@ function ProposalCard({ p }: { p: Proposal }) {
             <ShieldCheck size={18} />
             <span className="font-semibold">Prevented in {prevented.length} {prevented.length === 1 ? "run" : "runs"} since it was applied</span>
             {prevented.map((r) => (
-              <Link key={r.id} href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className="underline">
+              <Link key={r.id} href={`/runs/${r.id}`} className="underline">
                 {r.title}
               </Link>
             ))}

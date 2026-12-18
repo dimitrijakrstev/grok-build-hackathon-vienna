@@ -22,6 +22,8 @@
   --color-green-bg: #e7f6ec;
   --color-red: #b91c1c;
   --color-red-bg: #fdeaea;
+  --ring-track: #ececec;
+  --ring-empty: #d4d4d4;
 
   /* Nothing on screen goes below 15px. */
   --text-xs: 15px;
@@ -42,6 +44,67 @@ body {
   font-family: var(--font-sans);
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Dark theme overrides the same tokens every page already uses. */
+html[data-theme="dark"] {
+  --color-canvas: #101012;
+  --color-card: #1b1b1f;
+  --color-line: #2e2e34;
+  --color-line-strong: #3f3f46;
+  --color-hover: #26262c;
+  --color-ink: #f4f4f5;
+  --color-ink-2: #d4d4d8;
+  --color-ink-3: #a1a1aa;
+  --color-amber-bg: #3a2a12;
+  --color-green-bg: #14301f;
+  --color-red-bg: #3a1616;
+  color-scheme: dark;
+}
+html[data-theme="dark"] {
+  --ring-track: #3a3a42;
+  --ring-empty: #71717a;
+}
+/* bg-ink is a dark fill in light mode. After ink flips to near-white, those
+   fills and the pale avatar tiles glare. Keep them muted on the dark canvas. */
+html[data-theme="dark"] .bg-ink {
+  background-color: #3f3f46;
+}
+html[data-theme="dark"] .border-ink {
+  border-color: #71717a;
+}
+html[data-theme="dark"] .hover\:bg-ink:hover {
+  background-color: #52525b;
+}
+html[data-theme="dark"] .btn-primary {
+  background: #3f3f46;
+  color: #f4f4f5;
+  border-color: #52525b;
+}
+html[data-theme="dark"] .btn-primary:hover {
+  background: #52525b;
+}
+html[data-theme="dark"] .pill-active {
+  background: #3f3f46;
+  color: #f4f4f5;
+}
+html[data-theme="dark"] .avatar-tile {
+  background: #3a3a42 !important;
+  color: #e4e4e7;
+}
+html[data-theme="dark"] .note-chip,
+html[data-theme="dark"] .note-paper {
+  background: #3a3424;
+  border-color: #6b5a32;
+  color: #e7d7a8;
+}
+html[data-theme="dark"] .question-copy {
+  color: #f0d7a4;
+}
+html[data-theme="dark"] .glass-card {
+  background: rgba(28, 28, 32, 0.72);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: none;
 }
 ::selection {
   background: #dfe4e3;
