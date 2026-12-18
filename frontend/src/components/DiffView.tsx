@@ -34,8 +34,8 @@ function parse(diff: string): Line[] {
 }
 
 const ROW: Record<Line["type"], string> = {
-  add: "bg-green-bg text-[#14532d]",
-  del: "bg-red-bg text-[#7f1d1d]",
+  add: "bg-green-bg text-diff-add",
+  del: "bg-red-bg text-diff-del",
   ctx: "text-ink-2",
   hunk: "bg-hover text-ink-3",
   meta: "text-ink-3",
