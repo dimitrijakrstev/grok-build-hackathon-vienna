@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Pin, StickyNote as NoteIcon } from "lucide-react";
+import { EyeOff, Pin, StickyNote as NoteIcon } from "lucide-react";
 import type { NoteAnchor, StickyNote } from "@/lib/contract";
 import { ago } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
-import { Avatar, Modal, useTeammate } from "./ui";
+import { Avatar, Modal, Spinner, useTeammate } from "./ui";
 
 type AnchorInput = Partial<NoteAnchor> & { kind: NoteAnchor["kind"] };
 
@@ -146,7 +146,7 @@ function PinNoteDialog({
             Cancel
           </button>
           <button className="btn btn-primary" disabled={!me || !forId || !body.trim() || sending} onClick={send}>
-            <Pin size={16} /> Pin note
+            {sending ? <Spinner /> : <Pin size={16} />} Pin note
           </button>
         </div>
       </div>
@@ -169,23 +169,25 @@ export function NoteCard({ note, showWhere }: { note: StickyNote; showWhere?: bo
         : "the task";
   return (
     <div className="rise relative rounded-xl border border-[#eadfae] bg-[#fffbea] px-4 py-3">
-      <div className="mb-1.5 flex items-center gap-2 text-[15px] text-ink-3">
+      <div className="mb-1.5 flex min-h-9 items-center gap-2 text-[15px] text-ink-3">
         <Avatar teammate={author} size={24} />
         <span className="min-w-0 truncate">
           <b className="font-semibold text-ink">{author?.name}</b> → {target?.name}
           {showWhere && <> · {where}</>} · {ago(note.created_at, now)}
         </span>
         <span className="flex-1" />
-        {unread && <span className="size-2.5 shrink-0 rounded-full bg-amber" title="Not seen yet" />}
-      </div>
-      <p className="text-base whitespace-pre-wrap text-ink">{note.body}</p>
-      {unread && me === note.for_teammate_id && (
-        <div className="mt-2 flex justify-end">
+        {unread && me === note.for_teammate_id ? (
           <button className="btn btn-sm" onClick={() => seeNote(note.id)}>
             Seen
           </button>
-        </div>
-      )}
+        ) : (
+          unread && <span className="size-2.5 shrink-0 rounded-full bg-amber" title="Not seen yet" />
+        )}
+      </div>
+      <p className="text-base whitespace-pre-wrap text-ink">{note.body}</p>
+      <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#eadfae] bg-card px-2.5 py-0.5 text-[15px] font-medium text-ink-2">
+        <EyeOff size={14} /> For the developer · never sent to the agent
+      </p>
     </div>
   );
 }

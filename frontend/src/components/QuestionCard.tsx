@@ -1,25 +1,91 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowUp, Check, MessageCircleQuestion } from "lucide-react";
 import type { Question } from "@/lib/contract";
 import { ago } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
 import { Spinner, useTeammate } from "./ui";
 
+/**
+ * Sends one answer at a time. The ref blocks a second click in the same tick,
+ * before React has re-rendered the disabled buttons. After a successful send the
+ * buttons stay disabled until the server's update replaces the open question.
+ */
+function useAnswer(question: Question) {
+  const { answerQuestion } = useFactory();
+  const busy = useRef(false);
+  const [sending, setSending] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  const send = async (answer: string) => {
+    const a = answer.trim();
+    if (!a || busy.current || sent) return false;
+    busy.current = true;
+    setSending(a);
+    try {
+      const ok = await answerQuestion(question, a);
+      if (ok) setSent(a);
+      return ok;
+    } finally {
+      busy.current = false;
+      setSending(null);
+    }
+  };
+  return { send, sending, sent, locked: !!sending || !!sent };
+}
+
+function OptionButton({ option, sending, sent, locked, onSend, size }: {
+  option: string;
+  sending: string | null;
+  sent: string | null;
+  locked: boolean;
+  onSend: (o: string) => void;
+  size: "md" | "lg";
+}) {
+  return (
+    <button
+      type="button"
+      className={`btn border-amber-line bg-card font-semibold hover:border-amber hover:bg-amber-bg ${
+        size === "lg" ? "h-11 px-5 text-base" : "h-9 px-3.5"
+      } ${sent === option ? "border-green bg-green-bg text-green" : ""}`}
+      disabled={locked}
+      aria-busy={sending === option}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onSend(option);
+      }}
+    >
+      {sending === option && <Spinner />}
+      {sent === option && <Check size={16} />}
+      {option}
+    </button>
+  );
+}
+
+/** One-click answers for a board card. Renders nothing when the question has no options. */
+export function QuickReplies({ question }: { question: Question }) {
+  const { send, sending, sent, locked } = useAnswer(question);
+  if (question.options.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {question.options.map((o) => (
+        <OptionButton key={o} option={o} sending={sending} sent={sent} locked={locked} onSend={send} size="md" />
+      ))}
+    </div>
+  );
+}
+
 export function QuestionCard({ question, steerable }: { question: Question; steerable: boolean }) {
-  const { answerQuestion, me, setPickerOpen } = useFactory();
+  const { me, setPickerOpen } = useFactory();
   const now = useNow();
   const [text, setText] = useState("");
-  const [sending, setSending] = useState<string | null>(null);
+  const { send: sendAnswer, sending, sent, locked } = useAnswer(question);
   const by = useTeammate(question.answered_by);
 
   const send = async (answer: string) => {
-    if (!answer.trim() || sending) return;
-    setSending(answer);
-    const ok = await answerQuestion(question, answer.trim());
-    setSending(null);
-    if (ok) setText("");
+    if (await sendAnswer(answer)) setText("");
   };
 
   if (question.status === "answered")
@@ -43,9 +109,9 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
     );
 
   return (
-    <div className="glow rise rounded-2xl border bg-card p-5">
-      <div className="mb-2 flex items-center gap-2 text-[15px] font-semibold text-amber">
-        <MessageCircleQuestion size={18} /> Needs input · asked {ago(question.created_at, now)}
+    <div className="glow rise rounded-2xl border-2 bg-card p-5">
+      <div className="mb-2 flex items-center gap-2 text-base font-semibold text-amber">
+        <MessageCircleQuestion size={20} /> Needs input · asked {ago(question.created_at, now)}
       </div>
       <p className="text-lg leading-snug font-medium">{question.prompt}</p>
       {steerable ? (
@@ -61,10 +127,7 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
           {question.options.length > 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
               {question.options.map((o) => (
-                <button key={o} className="btn h-11 border-ink px-5 text-base" disabled={!!sending} onClick={() => send(o)}>
-                  {sending === o && <Spinner />}
-                  {o}
-                </button>
+                <OptionButton key={o} option={o} sending={sending} sent={sent} locked={locked} onSend={send} size="lg" />
               ))}
             </div>
           )}
@@ -80,13 +143,15 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
               placeholder="Or type an answer…"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              disabled={!!sending}
+              disabled={locked}
             />
-            <button className="btn btn-primary size-11 px-0" disabled={!text.trim() || !!sending} aria-label="Send answer">
-              <ArrowUp size={18} />
+            <button className="btn btn-primary size-11 px-0" disabled={!text.trim() || locked} aria-label="Send answer">
+              {sending && !question.options.includes(sending) ? <Spinner /> : <ArrowUp size={18} />}
             </button>
           </form>
-          <p className="mt-2.5 text-[15px] text-ink-3">Your answer goes to the agent and it carries on.</p>
+          <p className="mt-2.5 text-[15px] text-ink-3">
+            {sent ? "Sent. Waiting for the agent to pick it up…" : "Your answer goes to the agent and it carries on."}
+          </p>
         </>
       ) : (
         <p className="mt-3 text-[15px] text-ink-3">View only: this run can&apos;t be answered from the board.</p>

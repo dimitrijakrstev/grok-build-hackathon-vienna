@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, ExternalLink, GitPullRequest, ShieldCheck, Sparkles } from "lucide-react";
 import { DiffView } from "@/components/DiffView";
 import { Avatar, Empty, PageHead, Skeleton, Spinner } from "@/components/ui";
@@ -18,6 +18,7 @@ export default function SelfImprovementPage() {
   const { snapshot, runOptimizer } = useFactory();
   const [tab, setTab] = useState<Tab>("Needs review");
   const [starting, setStarting] = useState(false);
+  const busy = useRef(false);
   if (!snapshot) return null;
 
   const ps = [...snapshot.proposals].sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -26,23 +27,27 @@ export default function SelfImprovementPage() {
   const shown = ps.filter((p) =>
     tab === "All" ? true : tab === "Applied" ? p.status === "applied" : p.status !== "applied" && p.status !== "rejected",
   );
-  const spent = ps.reduce((a, p) => a + p.grok_cost_usd, 0);
+  const spent = ps.reduce((a, p) => a + (Number.isFinite(p.grok_cost_usd) ? p.grok_cost_usd : 0), 0);
+  const running = drafting || starting;
+  const start = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setStarting(true);
+    setTab("Needs review");
+    try {
+      await runOptimizer();
+    } finally {
+      busy.current = false;
+      setStarting(false);
+    }
+  };
 
   return (
     <>
-      <PageHead title="Self-improvement" sub="grok-4.7 reads the failing runs and the factory, then opens a real PR to fix the factory">
-        <button
-          className="btn btn-primary"
-          disabled={drafting || starting}
-          onClick={async () => {
-            setStarting(true);
-            await runOptimizer();
-            setStarting(false);
-            setTab("Needs review");
-          }}
-        >
-          {drafting || starting ? <Spinner /> : <Sparkles size={17} />}
-          {drafting ? "Optimizer running…" : "Run optimizer"}
+      <PageHead title="Self-improvement" sub="Grok-4.7 reads the failing runs and the factory, then opens a real PR to fix the factory">
+        <button className="btn btn-primary" disabled={running} onClick={start}>
+          {running ? <Spinner /> : <Sparkles size={17} />}
+          {running ? "Optimizer running…" : "Run optimizer"}
         </button>
       </PageHead>
 
@@ -62,7 +67,8 @@ export default function SelfImprovementPage() {
           ))}
         </div>
 
-        {shown.length === 0 ? (
+        {starting && !drafting && <Drafting />}
+        {starting && !drafting ? null : shown.length === 0 ? (
           <div className="card">
             <Empty
               title={tab === "Applied" ? "Nothing applied yet" : "No proposals waiting"}
@@ -82,17 +88,18 @@ function Stat({ label, value, tone }: { label: string; value: number | string; t
   return (
     <div className="card px-5 py-4">
       <p className="text-[15px] text-ink-3">{label}</p>
-      <p className={`text-3xl font-semibold tracking-tight tabular-nums ${tone === "green" && value ? "text-green" : ""}`}>{value}</p>
+      <p className={`text-3xl font-bold tracking-tight tabular-nums ${tone === "green" && value ? "text-green" : ""}`}>{value}</p>
     </div>
   );
 }
 
 function Drafting() {
   return (
-    <div className="card rise flex flex-col gap-4 p-6">
-      <div className="flex items-center gap-3 font-medium">
-        <Spinner size={18} /> grok-4.7 is reading the failing runs and the factory files…
+    <div className="card rise flex flex-col gap-4 border-2 border-ink p-6" role="status" aria-live="polite">
+      <div className="flex items-center gap-3 text-lg font-semibold">
+        <Spinner size={22} /> Grok-4.7 is reading the failing runs and the factory files…
       </div>
+      <p className="-mt-2 text-[15px] text-ink-3">It drafts a fix, then opens a real pull request. This takes under a minute.</p>
       <div className="grid grid-cols-2 gap-6">
         <Skeleton className="h-24" />
         <Skeleton className="h-24" />
@@ -106,6 +113,18 @@ function ProposalCard({ p }: { p: Proposal }) {
   const { snapshot, events, applyProposal } = useFactory();
   const now = useNow();
   const [applying, setApplying] = useState(false);
+  const busy = useRef(false);
+  const apply = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setApplying(true);
+    try {
+      await applyProposal(p.id);
+    } finally {
+      busy.current = false;
+      setApplying(false);
+    }
+  };
   const cluster = snapshot?.clusters.find((c) => c.id === p.cluster_id);
   const notes = snapshot?.notes.filter((n) => n.anchor.kind === "diff_line" && n.anchor.pr_url === p.pr_url) ?? [];
   const firstOwner = cluster?.teammate_ids[0] ?? null;
@@ -118,57 +137,41 @@ function ProposalCard({ p }: { p: Proposal }) {
     <article className="card rise overflow-hidden">
       <header className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-4">
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold">{p.title}</h2>
+          <h2 className="text-xl font-semibold">{p.title}</h2>
           <p className="text-[15px] text-ink-3">
             {KIND[p.kind]} · <span className="font-mono">{p.target_file}</span> · {ago(p.created_at, now)} · Grok {usd(p.grok_cost_usd)}
           </p>
         </div>
         {p.status === "applied" ? (
-          <span className="badge h-9 border-green bg-green-bg px-3.5 text-green">
-            <Check size={16} /> Applied · PR merged
+          <span className="badge h-10 border-green bg-green px-4 text-base font-semibold text-white" role="status">
+            <Check size={18} /> Applied · PR merged
           </span>
         ) : p.status === "failed" ? (
           <>
             <span className="badge h-9 border-red bg-red-bg px-3.5 text-red">{p.unified_diff ? "PR failed" : "Optimizer failed"}</span>
             {p.unified_diff && (
-              <button
-                className="btn"
-                disabled={applying}
-                onClick={async () => {
-                  setApplying(true);
-                  await applyProposal(p.id);
-                  setApplying(false);
-                }}
-              >
-                {applying && <Spinner />} Try again
+              <button className="btn" disabled={applying} onClick={apply}>
+                {applying && <Spinner />} {applying ? "Retrying…" : "Try again"}
               </button>
             )}
           </>
         ) : p.status === "rejected" ? (
           <span className="badge h-9 px-3.5">Rejected</span>
         ) : (
-          <button
-            className="btn btn-primary"
-            disabled={applying}
-            onClick={async () => {
-              setApplying(true);
-              await applyProposal(p.id);
-              setApplying(false);
-            }}
-          >
-            {applying ? <Spinner /> : <Check size={17} />} Approve &amp; Apply
+          <button className="btn btn-primary h-11 px-5 text-base" disabled={applying} onClick={apply}>
+            {applying ? <Spinner /> : <Check size={18} />} {applying ? "Merging PR…" : "Approve & Apply"}
           </button>
         )}
       </header>
 
       <div className="grid grid-cols-2 divide-x divide-line border-b border-line max-lg:grid-cols-1 max-lg:divide-x-0">
         <div className="px-6 py-5">
-          <p className="eyebrow mb-2">Problem</p>
-          <p className="text-base leading-relaxed">{p.problem}</p>
+          <p className="eyebrow mb-2 text-red">Problem</p>
+          <p className="text-lg leading-relaxed">{p.problem}</p>
         </div>
         <div className="px-6 py-5">
-          <p className="eyebrow mb-2">Solution</p>
-          <p className="text-base leading-relaxed">{p.solution}</p>
+          <p className="eyebrow mb-2 text-green">Solution</p>
+          <p className="text-lg leading-relaxed">{p.solution}</p>
         </div>
       </div>
 
@@ -191,8 +194,8 @@ function ProposalCard({ p }: { p: Proposal }) {
         )}
         <span className="flex-1" />
         {p.pr_url && (
-          <a href={p.pr_url} target="_blank" rel="noreferrer" className="btn btn-sm">
-            <GitPullRequest size={16} /> PR #{p.pr_number} <ExternalLink size={14} />
+          <a href={p.pr_url} target="_blank" rel="noreferrer" className="btn border-ink font-semibold">
+            <GitPullRequest size={17} /> {p.pr_number ? `PR #${p.pr_number}` : "Pull request"} <ExternalLink size={15} />
           </a>
         )}
       </div>

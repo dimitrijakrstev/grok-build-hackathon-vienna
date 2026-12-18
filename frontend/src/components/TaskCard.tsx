@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { MessageCircleQuestion, MoreHorizontal } from "lucide-react";
 import type { Task } from "@/lib/contract";
 import { COLUMNS, ago } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
 import { NoteCount, PinNoteButton } from "./notes";
+import { QuickReplies } from "./QuestionCard";
 import { Avatar, HarnessBadge, ModeBadge, PreventedBadge, ScoreRing, useTeammate } from "./ui";
 
 export function TaskCard({
@@ -31,8 +32,25 @@ export function TaskCard({
   const glow = task.status === "needs_input";
   const liveRun = run?.mode === "live_bridge"; // the server keeps this card in its run's column
 
-  const body = (
+  const href = run ? `/runs/detail?id=${encodeURIComponent(run.id)}` : null;
+  // Quick replies are buttons, so they sit between two links rather than inside one.
+  const quick = !floating && !!question && !!run?.steerable && question.options.length > 0;
+  const wrap = (children: ReactNode, cls: string, secondary?: boolean) =>
+    href ? (
+      <Link href={href} draggable={false} className={`block ${cls}`} tabIndex={secondary ? -1 : undefined}>
+        {children}
+      </Link>
+    ) : (
+      <div className={cls}>{children}</div>
+    );
+
+  const head = (
     <>
+      {glow && (
+        <p className="mb-2 flex items-center gap-1.5 text-[15px] font-bold tracking-wide text-amber uppercase">
+          <MessageCircleQuestion size={17} /> Needs input
+        </p>
+      )}
       <div className="flex items-start gap-2.5">
         <h3 className="min-w-0 flex-1 text-base leading-snug font-semibold">{task.title}</h3>
         <Avatar teammate={assignee} size={30} />
@@ -44,13 +62,12 @@ export function TaskCard({
         <p className="mt-1.5 text-[15px] text-ink-3">{task.description || (assignee ? "No run yet" : "Unassigned")}</p>
       )}
 
-      {question && (
-        <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-bg px-3 py-2.5 text-[15px] text-[#6b3d00]">
-          <MessageCircleQuestion size={17} className="mt-0.5 shrink-0 text-amber" />
-          <span className="line-clamp-2">{question.prompt}</span>
-        </div>
-      )}
+      {question && !quick && <QuestionPrompt prompt={question.prompt} />}
+    </>
+  );
 
+  const foot = (
+    <>
       {run && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <ModeBadge run={run} />
@@ -73,16 +90,27 @@ export function TaskCard({
     <div
       onPointerDown={onPointerDown}
       onDragStart={(e) => e.preventDefault()}
-      className={`group card relative bg-card transition-shadow select-none hover:shadow-md ${onPointerDown ? "cursor-grab active:cursor-grabbing" : ""} ${
+      className={`group card relative transition-shadow select-none hover:shadow-md ${onPointerDown ? "cursor-grab active:cursor-grabbing" : ""} ${
         floating ? "shadow-2xl" : "rise"
-      } ${glow ? "glow" : ""}`}
+      } ${glow ? "glow border-2 bg-[#fffdf7]" : "bg-card"}`}
     >
-      {run ? (
-        <Link href={`/runs/detail?id=${encodeURIComponent(run.id)}`} draggable={false} className="block p-4">
-          {body}
-        </Link>
+      {quick && question ? (
+        <>
+          {wrap(head, "px-4 pt-4")}
+          <div className="mx-4 mt-3 flex flex-col gap-2.5 rounded-xl border border-amber-line bg-amber-bg p-3">
+            <QuestionPrompt prompt={question.prompt} bare />
+            <QuickReplies key={question.id} question={question} />
+          </div>
+          {wrap(foot, "px-4 pb-4", true)}
+        </>
       ) : (
-        <div className="p-4">{body}</div>
+        wrap(
+          <>
+            {head}
+            {foot}
+          </>,
+          "p-4",
+        )
       )}
       <div className={`${floating ? "hidden" : ""} absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100`}>
         <PinNoteButton compact anchor={{ kind: "task", task_id: task.id, run_id: run?.id ?? null }} defaultFor={task.assignee_id} where="this task" />
@@ -124,6 +152,19 @@ export function TaskCard({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function QuestionPrompt({ prompt, bare }: { prompt: string; bare?: boolean }) {
+  return (
+    <div
+      className={`flex items-start gap-2 text-[15px] font-medium text-[#6b3d00] ${
+        bare ? "" : "mt-3 rounded-xl border border-amber-line bg-amber-bg px-3 py-2.5"
+      }`}
+    >
+      <MessageCircleQuestion size={17} className="mt-0.5 shrink-0 text-amber" />
+      <span className="line-clamp-2">{prompt}</span>
     </div>
   );
 }

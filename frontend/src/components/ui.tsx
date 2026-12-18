@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { ShieldCheck, X } from "lucide-react";
 import type { Harness, Run, ScoreResult, Teammate } from "@/lib/contract";
 import { HARNESS, initials, runBadge, tile, type Badge } from "@/lib/format";
 import { useFactory } from "@/lib/useFactory";
@@ -86,8 +86,8 @@ export function ModeBadge({ run }: { run: Run }) {
 
 export function PreventedBadge() {
   return (
-    <span className="badge border-green bg-green-bg text-green" title="A factory guardrail blocked a tool call in this run">
-      Prevented
+    <span className="badge border-green bg-green font-semibold text-white" title="A factory guardrail blocked a tool call in this run">
+      <ShieldCheck size={15} /> Prevented
     </span>
   );
 }
