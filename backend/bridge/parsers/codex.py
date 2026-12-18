@@ -274,8 +274,9 @@ def thread_id(line: str) -> str | None:
 
 
 def parse_usage(line: str) -> Usage | None:
-    """Tokens from a `turn.completed` line (`input_tokens`, `output_tokens`) or a log `token_count`
-    event (`info.total_token_usage`, cumulative). Codex reports no cost, so `cost_usd` is 0.
+    """Tokens from a `turn.completed` line (`input_tokens`, `output_tokens`; PER TURN, so the live
+    bridge sums them) or a log `token_count` event (`info.total_token_usage`; CUMULATIVE for the
+    session, so backfill keeps the largest). Codex reports no cost, so `cost_usd` is 0.
     """
     data = load(line)
     if data is None:

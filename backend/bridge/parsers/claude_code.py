@@ -227,44 +227,47 @@ def message_usage(line: str) -> tuple[str, Usage] | None:
 
 
 def parse_usage(line: str) -> Usage | None:
-    """Token and cost totals carried by this line, or None.
+    """Running totals for the process (or session) carried by this line, or None.
 
-    - stream-json `{"type": "result"}`: cumulative for the process so far: `total_cost_usd`,
-      `usage.input_tokens` (+ cache creation and cache read input tokens) and `usage.output_tokens`.
-    - session-log `{"type": "cost-state"}`: `totalCostUSD` and the summed `modelUsage` tokens.
+    Callers treat each report as the new running total, never as an increment.
+
+    - stream-json `{"type": "result"}`: `usage.*` there is per turn, but `total_cost_usd` and
+      `modelUsage` are cumulative for the process. So: cost = `total_cost_usd`; tokens in = the sum
+      over models of `inputTokens + cacheReadInputTokens + cacheCreationInputTokens`; tokens out =
+      the sum of `outputTokens`; model = the model with the highest `costUSD`. Only when
+      `modelUsage` is absent do tokens fall back to `usage.input_tokens` (+ cache creation and
+      cache read input tokens) and `usage.output_tokens`.
+    - session-log `{"type": "cost-state"}`: `totalCostUSD` and the same `modelUsage` sums.
     """
     data = load(line)
     if data is None:
         return None
+    kind = data.get("type")
+    if kind not in ("result", "cost-state"):
+        return None
     try:
-        if data.get("type") == "result":
-            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-            return Usage(
-                tokens_in=_tokens_in(usage),
-                tokens_out=_int(usage.get("output_tokens")),
-                cost_usd=_float(data.get("total_cost_usd")),
-                model=_main_model(data.get("modelUsage"), "costUSD"),
-            )
-        if data.get("type") == "cost-state":
-            model_usage = data.get("modelUsage") if isinstance(data.get("modelUsage"), dict) else {}
-            tokens_in = tokens_out = 0
-            for usage in model_usage.values():
-                if isinstance(usage, dict):
-                    tokens_in += (
-                        _int(usage.get("inputTokens"))
-                        + _int(usage.get("cacheCreationInputTokens"))
-                        + _int(usage.get("cacheReadInputTokens"))
-                    )
-                    tokens_out += _int(usage.get("outputTokens"))
-            return Usage(
-                tokens_in=tokens_in,
-                tokens_out=tokens_out,
-                cost_usd=_float(data.get("totalCostUSD")),
-                model=_main_model(model_usage, "costUSD"),
-            )
+        model_usage = data.get("modelUsage")
+        cost = _float(data.get("total_cost_usd" if kind == "result" else "totalCostUSD"))
+        if isinstance(model_usage, dict) and model_usage:
+            tokens_in, tokens_out = _sum_model_usage(model_usage)
+            return Usage(tokens_in, tokens_out, cost, _main_model(model_usage, "costUSD"))
+        usage = data.get("usage") if kind == "result" and isinstance(data.get("usage"), dict) else {}
+        return Usage(_tokens_in(usage), _int(usage.get("output_tokens")), cost, None)
     except (TypeError, ValueError, AttributeError):
         return None
-    return None
+
+
+def _sum_model_usage(model_usage: dict[str, object]) -> tuple[int, int]:
+    tokens_in = tokens_out = 0
+    for usage in model_usage.values():
+        if isinstance(usage, dict):
+            tokens_in += (
+                _int(usage.get("inputTokens"))
+                + _int(usage.get("cacheCreationInputTokens"))
+                + _int(usage.get("cacheReadInputTokens"))
+            )
+            tokens_out += _int(usage.get("outputTokens"))
+    return tokens_in, tokens_out
 
 
 def _tokens_in(usage: dict[str, object]) -> int:

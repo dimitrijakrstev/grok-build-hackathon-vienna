@@ -206,10 +206,44 @@ def test_claude_stream_fixture_events() -> None:
 
 
 def test_claude_stream_result_usage() -> None:
+    # `usage` on a result line is per turn; `modelUsage` and `total_cost_usd` are cumulative.
     usages = [u for u in map(claude_code.parse_usage, fixture_lines("claude_stream.jsonl")) if u]
     assert usages == [
-        Usage(tokens_in=6 + 300 + 8300, tokens_out=55, cost_usd=0.0123, model="claude-opus-5-5")
+        Usage(
+            tokens_in=(40 + 0 + 0) + (12 + 12600 + 600),
+            tokens_out=10 + 110,
+            cost_usd=0.0123,
+            model="claude-opus-5-5",
+        )
     ]
+
+
+def test_claude_result_without_model_usage_falls_back_to_usage() -> None:
+    line = json.dumps(
+        {
+            "type": "result",
+            "total_cost_usd": 0.5,
+            "usage": {
+                "input_tokens": 6,
+                "cache_creation_input_tokens": 300,
+                "cache_read_input_tokens": 8300,
+                "output_tokens": 55,
+            },
+        }
+    )
+    assert claude_code.parse_usage(line) == Usage(tokens_in=8606, tokens_out=55, cost_usd=0.5, model=None)
+
+
+def test_claude_result_single_model() -> None:
+    line = json.dumps(
+        {
+            "type": "result",
+            "total_cost_usd": 0.01,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+            "modelUsage": {"claude-sonnet-5-5": {"inputTokens": 7, "outputTokens": 3, "costUSD": 0.01}},
+        }
+    )
+    assert claude_code.parse_usage(line) == Usage(7, 3, 0.01, "claude-sonnet-5-5")
 
 
 # --- Claude Code edge cases -------------------------------------------------------------------
