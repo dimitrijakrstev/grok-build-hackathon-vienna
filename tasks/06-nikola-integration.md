@@ -14,7 +14,7 @@
 
 ## Only a human can do these, first
 
-1. **Create `.env` in the main checkout:** `cp .env.example .env`, then fill in `XAI_API_KEY` and the Langfuse keys. Then restart the server:
+1. **Create `.env` in the main checkout:** `cp .env.example .env`, then fill in the Langfuse keys, and `XAI_API_KEY` if we ever get one. Our credits don't cover the API, so task 07 is making Grok work without a key. Then restart the server:
 
    ```bash
    kill $(lsof -tiTCP:8000 -sTCP:LISTEN)

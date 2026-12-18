@@ -210,24 +210,36 @@ class Store:
             raise Invalid("status can't be null")
         if changes.get("assignee_id") is not None:
             _get(self.teammates, changes["assignee_id"], "teammate")
-        if "run_id" in changes and changes["run_id"] != task.run_id:
-            self._relink(task, changes["run_id"])
+        run_id = changes.get("run_id", task.run_id)
+        linked = self.run(run_id) if run_id is not None else None
+        if run_id != task.run_id:
+            self._relink(task, linked)
+            if linked is None and task.status is TaskStatus.NEEDS_INPUT:
+                changes.setdefault("status", TaskStatus.UP_NEXT)
+        if linked is not None and linked.mode is RunMode.LIVE_BRIDGE:
+            changes["status"] = TASK_STATUS_FOR_RUN[linked.status]
         task = task.model_copy(update={**changes, "updated_at": now()})
         self._put(self.tasks, "task", task)
         self._save()
         return task
 
-    def _relink(self, task: Task, run_id: str | None) -> None:
-        """Point `run_id` at `task`, and clear both links this replaces."""
-        run = None if run_id is None else self.run(run_id)
+    def _relink(self, task: Task, run: Run | None) -> None:
+        """Point the run at this card and clear both links this replaces."""
         if (old_run := self.runs.get(task.run_id or "")) is not None and old_run.task_id == task.id:
-            self._put(self.runs, "run", old_run.model_copy(update={"task_id": None}))
+            self._move_run(old_run, None)
         if run is None:
             return
         if (old_task := self.tasks.get(run.task_id or "")) is not None and old_task.run_id == run.id:
-            update = {"run_id": None, "updated_at": now()}
+            status = TaskStatus.UP_NEXT if old_task.status is TaskStatus.NEEDS_INPUT else old_task.status
+            update = {"run_id": None, "updated_at": now(), "status": status}
             self._put(self.tasks, "task", old_task.model_copy(update=update))
-        self._put(self.runs, "run", run.model_copy(update={"task_id": task.id}))
+        if run.task_id != task.id:
+            self._move_run(run, task.id)
+
+    def _move_run(self, run: Run, task_id: str | None) -> None:
+        self._put(self.runs, "run", run.model_copy(update={"task_id": task_id}))
+        for question in self._open_questions(run.id):
+            self._put(self.questions, "question", question.model_copy(update={"task_id": task_id}))
 
     # --- runs and events ---
 
@@ -243,13 +255,16 @@ class Store:
         if existing is not None:
             # A bridge may re-post its run with new token counts. It can finish a running run
             # that way, but it can't hide a failure or an open question that its events reported.
-            stale_status = run.mode is RunMode.LIVE_BRIDGE and existing.status is not RunStatus.RUNNING
+            live = run.mode is RunMode.LIVE_BRIDGE
+            stale_status = live and existing.status is not RunStatus.RUNNING
+            waiting = live and existing.status is RunStatus.NEEDS_INPUT
             run = run.model_copy(
                 update={
                     "summary": run.summary or existing.summary,
-                    "task_id": run.task_id or existing.task_id,
+                    # The bridge keeps its original task ID even after a board move.
+                    "task_id": existing.task_id if live else run.task_id or existing.task_id,
                     "status": existing.status if stale_status else run.status,
-                    "ended_at": run.ended_at or existing.ended_at,
+                    "ended_at": None if waiting else run.ended_at or existing.ended_at,
                 }
             )
         elif run.task_id is None and run.mode is RunMode.LIVE_BRIDGE:
@@ -271,7 +286,10 @@ class Store:
         if any(event.run_id != run_id for event in events):
             raise Invalid(f"every event must have run_id {run_id}")
         try:
-            lines = {event.seq: event.model_dump_json() + "\n" for event in events}
+            # The first occurrence wins in memory and must also win after a restart.
+            lines: dict[int, str] = {}
+            for event in events:
+                lines.setdefault(event.seq, event.model_dump_json() + "\n")
         except PydanticSerializationError as error:
             raise Invalid(f"an event can't be stored as JSON: {error}") from error
         known = self._events[run_id]
@@ -358,7 +376,7 @@ class Store:
                 self._set_run_status(run.id, RunStatus.RUNNING)
             case EventKind.ASSISTANT | EventKind.TOOL_CALL if run.status is not RunStatus.NEEDS_INPUT:
                 self._set_run_status(run.id, RunStatus.RUNNING)  # it recovered or was resumed
-            case EventKind.ERROR:
+            case EventKind.ERROR if not self._open_questions(run.id):
                 self._set_run_status(run.id, RunStatus.FAILED, ended_at=event.ts)
             case EventKind.DONE if run.status is RunStatus.RUNNING:
                 # Not after an error (stays failed), nor while a question waits (stays needs input).
@@ -385,7 +403,10 @@ class Store:
 
     def _link_task(self, run: Run) -> None:
         if run.task_id is not None:
-            self.tasks[run.task_id] = self.tasks[run.task_id].model_copy(update={"run_id": run.id})
+            task = self.tasks[run.task_id]
+            if task.run_id != run.id:
+                self._relink(task, run)
+            self.tasks[task.id] = task.model_copy(update={"run_id": run.id})
             self._mirror_to_task(run)
 
     def _mirror_to_task(self, run: Run) -> None:
