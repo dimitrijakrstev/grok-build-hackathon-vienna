@@ -91,6 +91,17 @@ export default function RunsPage() {
           icon={<ListTree size={28} />}
         />
       ) : (
+        <>
+        <div className="flex items-center gap-4 border-b border-line px-7 py-2 text-[15px] font-medium text-ink-3">
+          <span className="w-3 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">Session</span>
+          <span className="w-56 shrink-0 max-xl:hidden">Mode</span>
+          <span className="w-16 shrink-0 text-center">Notes</span>
+          <span className="w-10 shrink-0 text-center">Score</span>
+          <span className="w-16 shrink-0 text-right">Cost</span>
+          <span className="w-24 shrink-0 text-center">Developer</span>
+          <span className="w-24 shrink-0 text-right">Started</span>
+        </div>
         <ul className="divide-y divide-line">
           {runs.map((r) => {
             const owner = snapshot.teammates.find((t) => t.id === r.teammate_id);
@@ -120,6 +131,7 @@ export default function RunsPage() {
             );
           })}
         </ul>
+        </>
       )}
     </>
   );

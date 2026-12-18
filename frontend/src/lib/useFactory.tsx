@@ -32,6 +32,7 @@ import type {
   WsMessage,
 } from "./contract";
 import { fixtureEvents, fixtureFactory, fixtureSnapshot } from "./fixtures";
+import { filterEvents, filterSnapshot, useProjects } from "./projects";
 
 const RAW_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/$/, "");
 export const USING_FIXTURES = RAW_API_URL === "fixtures";
@@ -378,6 +379,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const fail = useCallback((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"), [toast]);
+  const { selectedId } = useProjects();
 
   const requireMe = useCallback((): string | null => {
     if (me) return me;
@@ -390,9 +392,9 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
     const snap = () => stateRef.current.snapshot;
 
     return {
-      snapshot: state.snapshot,
+      snapshot: filterSnapshot(state.snapshot, selectedId),
       snapshotVersion: state.snapshotVersion,
-      events: state.events,
+      events: filterEvents(state.events, state.snapshot, selectedId),
       connection,
       me,
       setMe,
@@ -586,7 +588,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
 
       loadFactory,
     };
-  }, [state, connection, me, setMe, pickerOpen, toasts, toast, upsert, fail, requireMe, loadEvents, loadFactory]);
+  }, [state, connection, me, setMe, pickerOpen, toasts, toast, upsert, fail, requireMe, loadEvents, loadFactory, selectedId]);
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

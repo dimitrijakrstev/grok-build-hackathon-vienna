@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, Check, ChevronsUpDown, Gauge, KanbanSquare, ListTree, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, UserRound, WifiOff } from "lucide-react";
+import { BarChart3, BookOpen, Boxes, Check, ChevronsUpDown, Cpu, Factory, FlaskConical, FolderKanban, FolderPlus, Gauge, Globe, KanbanSquare, LayoutDashboard, ListTree, PanelLeftClose, PanelLeftOpen, Rocket, RotateCcw, Search, ShieldCheck, Sparkles, Trophy, UserRound, WifiOff, type LucideIcon } from "lucide-react";
 import { usd } from "@/lib/format";
+import { addProject, selectProject, useProjects, type ProjectIcon } from "@/lib/projects";
 import { useFactory, useIsClient, type Connection } from "@/lib/useFactory";
 import { Avatar, ImploaMark, Skeleton, Spinner } from "./ui";
 
 const NAV = [
-  { href: "/", label: "Board", icon: KanbanSquare },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/", label: "Progress Page", icon: KanbanSquare },
   { href: "/runs", label: "Runs", icon: ListTree },
   { href: "/scorers", label: "Scorers", icon: Gauge },
   { href: "/self-improvement", label: "Self-improvement", icon: Sparkles },
@@ -145,6 +147,128 @@ function useCollapsed() {
   return [collapsed, set] as const;
 }
 
+const PROJECT_ICONS: Record<ProjectIcon, LucideIcon> = {
+  trophy: Trophy,
+  factory: Factory,
+  flask: FlaskConical,
+  replay: RotateCcw,
+  docs: BookOpen,
+  folder: FolderPlus,
+  rocket: Rocket,
+  globe: Globe,
+  cpu: Cpu,
+};
+
+function ProjectSwitcher({ collapsed = false }: { collapsed?: boolean }) {
+  const { projects, selected } = useProjects();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const SelectedIcon = PROJECT_ICONS[selected.icon] ?? FolderKanban;
+  const visible = projects.filter((project) => project.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className={`relative min-w-0 ${collapsed ? "" : "w-full"}`}>
+      <button
+        type="button"
+        className={collapsed ? "icon-btn size-8 text-ink-3 hover:text-ink" : "flex h-10 w-full min-w-0 items-center gap-2 rounded-xl border border-line bg-card px-2.5 text-left hover:bg-hover"}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Project selector: ${selected.name}`}
+        title={selected.name}
+        onClick={() => {
+          setOpen((value) => !value);
+          setQuery("");
+        }}
+      >
+        {collapsed ? <SelectedIcon size={16} /> : (
+          <>
+            <SelectedIcon size={16} className="shrink-0 text-ink-3" />
+            <span className="min-w-0 truncate text-[15px] font-medium">{selected.name}</span>
+          </>
+        )}
+      </button>
+      {open && (
+        <div role="menu" className={`card rise absolute bottom-full z-40 mb-2 p-2 shadow-xl ${collapsed ? "left-0 w-60" : "left-0 w-full"}`}>
+          <label className="mb-2 flex h-8 items-center gap-1.5 px-1 text-ink-3">
+            <Search size={13} className="shrink-0" />
+            <input
+              className="h-8 w-full bg-transparent text-[13px] text-ink-3 outline-none placeholder:text-ink-3"
+              value={query}
+              placeholder="Search projects"
+              aria-label="Search projects"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <ul className="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
+            {visible.map((project) => {
+              const Icon = PROJECT_ICONS[project.icon] ?? FolderKanban;
+              const active = project.id === selected.id;
+              return (
+                <li key={project.id}>
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2.5 text-left text-[15px] font-semibold shadow-sm ${
+                      active ? "border-ink bg-ink text-white" : "border-line bg-hover text-ink hover:border-line-strong"
+                    }`}
+                    onClick={() => {
+                      selectProject(project.id);
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                  >
+                    <span className={`grid size-7 shrink-0 place-items-center rounded-lg ${active ? "bg-white/15" : "bg-card"}`}>
+                      <Icon size={16} />
+                    </span>
+                    <span className="truncate">{project.name}</span>
+                  </button>
+                </li>
+              );
+            })}
+            {visible.length === 0 && <li className="px-2 py-2 text-[13px] text-ink-3">No projects match</li>}
+          </ul>
+          <form
+            className="mt-2 border-t border-line pt-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              addProject(draft);
+              setDraft("");
+              setQuery("");
+              setOpen(false);
+            }}
+          >
+            <input
+              className="field mb-1"
+              value={draft}
+              placeholder="Project name"
+              aria-label="New project name"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button type="submit" className="btn w-full" disabled={!draft.trim()}>
+              Add a new project
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const MENU = [
   { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
   { href: "/stats", label: "My Stats", icon: BarChart3 },
@@ -213,7 +337,9 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
         )}
       </div>
 
-      <div className="flex group-data-[collapsed]/shell:justify-center">
+      <div className={`flex min-w-0 flex-col gap-2 ${collapsed ? "items-center" : ""}`}>
+        <ProjectSwitcher collapsed={collapsed} />
+        <div className={`flex min-w-0 ${collapsed ? "justify-center" : "w-full"}`}>
         <button
           type="button"
           className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors group-data-[collapsed]/shell:w-auto group-data-[collapsed]/shell:rounded-full group-data-[collapsed]/shell:border-transparent group-data-[collapsed]/shell:bg-transparent group-data-[collapsed]/shell:p-0 ${
@@ -246,6 +372,7 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
           </span>
           <ChevronsUpDown size={16} className={`shrink-0 group-data-[collapsed]/shell:hidden ${current ? "text-ink-3" : "text-amber"}`} />
         </button>
+        </div>
       </div>
 
       {pickerOpen && (

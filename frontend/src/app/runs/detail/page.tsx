@@ -223,7 +223,8 @@ function FollowUp({ run }: { run: Run }) {
         <div className="flex items-center gap-2">
           <input
             className="field h-12"
-            placeholder={active ? (me ? "Follow up: steer the agent…" : "Pick your teammate to send a follow-up…") : "This run has finished"}
+            placeholder={active ? (me ? "Follow up" : "Pick your teammate to send a follow-up…") : "This run has finished"}
+            aria-label="Follow up"
             value={text}
             disabled={!active || sending}
             onChange={(e) => setText(e.target.value)}

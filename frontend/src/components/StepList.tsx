@@ -78,7 +78,12 @@ function StepBody({ step, run, question }: { step: Step; run: Run; question?: Qu
     case "answer":
       return <Human label="Answer" by={(e.args?.by as string) ?? null} text={e.text} />;
     case "assistant":
-      return <p className="text-base leading-relaxed whitespace-pre-wrap text-ink">{e.text}</p>;
+      return (
+        <div>
+          <p className="text-[15px] font-semibold text-ink-3">Thinking</p>
+          <p className="text-base leading-relaxed whitespace-pre-wrap text-ink">{e.text}</p>
+        </div>
+      );
     case "question":
       return question ? (
         <QuestionCard question={question} steerable={run.steerable} />
@@ -141,6 +146,10 @@ function Human({ label, by, text }: { label: string; by: string | null; text: st
   );
 }
 
+function looksLikeDiff(text: string) {
+  return text.includes("\n") && /(^|\n)(\+|-) /.test(text);
+}
+
 function ToolGroup({ verb, events }: { verb: string; events: RunEvent[] }) {
   const [open, setOpen] = useState(false);
   const calls = events.filter((e) => e.kind === "tool_call");
@@ -155,7 +164,7 @@ function ToolGroup({ verb, events }: { verb: string; events: RunEvent[] }) {
           {events.map((e) => (
             <li key={e.id} className={`font-mono text-[15px] break-all ${e.kind === "tool_result" ? "text-ink-3" : "text-ink-2"}`}>
               {e.kind === "tool_result" ? "→ " : `${e.tool} `}
-              {describeTool(e)}
+              {looksLikeDiff(describeTool(e)) ? <pre className="mt-1 whitespace-pre-wrap">{describeTool(e)}</pre> : describeTool(e)}
             </li>
           ))}
         </ul>

@@ -46,6 +46,10 @@ export default function ScorersPage() {
       </PageHead>
 
       <div className="flex flex-col gap-7 p-7">
+        <div className="flex flex-wrap gap-2">
+          <span className="badge">3 code scorers</span>
+          <span className="badge">2 grok-4.7 judges</span>
+        </div>
         {snapshot.clusters.length > 0 && (
           <section className="flex flex-col gap-3">
             <h2 className="eyebrow">Recurring failures</h2>

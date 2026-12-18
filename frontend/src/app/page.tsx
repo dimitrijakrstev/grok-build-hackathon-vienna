@@ -41,7 +41,7 @@ export default function BoardPage() {
   return (
     <>
       <PageHead
-        title="Board"
+        title="Progress Page"
         sub={
           <>
             {live} {live === 1 ? "agent" : "agents"} working
