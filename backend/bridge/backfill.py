@@ -518,12 +518,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _default_teammate() -> str | None:
-    try:
-        from bridge import client as bridge_client
+    from bridge import client as bridge_client
 
-        return bridge_client.teammate()
-    except NotImplementedError:
-        return os.environ.get("FACTORY_TEAMMATE") or None
+    return bridge_client.teammate()
 
 
 def _describe(session: Session) -> str:
