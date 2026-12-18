@@ -168,7 +168,7 @@ export function NoteCard({ note, showWhere }: { note: StickyNote; showWhere?: bo
         ? "a run step"
         : "the task";
   return (
-    <div className="rise relative rounded-xl border border-[#eadfae] bg-[#fffbea] px-4 py-3">
+    <div className="rise relative rounded-xl border border-note-line bg-note px-4 py-3">
       <div className="mb-1.5 flex min-h-9 items-center gap-2 text-[15px] text-ink-3">
         <Avatar teammate={author} size={24} />
         <span className="min-w-0 truncate">
@@ -185,7 +185,7 @@ export function NoteCard({ note, showWhere }: { note: StickyNote; showWhere?: bo
         )}
       </div>
       <p className="text-base whitespace-pre-wrap text-ink">{note.body}</p>
-      <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#eadfae] bg-card px-2.5 py-0.5 text-[15px] font-medium text-ink-2">
+      <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-note-line bg-card px-2.5 py-0.5 text-[15px] font-medium text-ink-2">
         <EyeOff size={14} /> For the developer · never sent to the agent
       </p>
     </div>
@@ -196,7 +196,7 @@ export function NoteCount({ notes }: { notes: StickyNote[] }) {
   if (!notes.length) return null;
   const unread = notes.some((n) => !n.seen_at);
   return (
-    <span className="badge relative bg-[#fffbea]" title={`${notes.length} sticky ${notes.length === 1 ? "note" : "notes"}`}>
+    <span className="badge relative bg-note" title={`${notes.length} sticky ${notes.length === 1 ? "note" : "notes"}`}>
       <NoteIcon size={15} />
       {notes.length}
       {unread && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber ring-2 ring-card" />}

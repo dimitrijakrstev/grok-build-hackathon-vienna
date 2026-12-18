@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, Check, ChevronsUpDown, Gauge, KanbanSquare, ListTree, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, UserRound, WifiOff } from "lucide-react";
+import { BarChart3, Boxes, Check, ChevronsUpDown, Gauge, KanbanSquare, ListTree, Moon, PanelLeftClose, PanelLeftOpen, ShieldCheck, Sparkles, Sun, UserRound, WifiOff } from "lucide-react";
 import { usd } from "@/lib/format";
 import { useFactory, useIsClient, type Connection } from "@/lib/useFactory";
 import { Avatar, ImploaMark, Skeleton, Spinner } from "./ui";
@@ -145,6 +145,35 @@ function useCollapsed() {
   return [collapsed, set] as const;
 }
 
+const THEME_KEY = "imploa-factory:theme";
+
+/** Light or dark. The script in layout.tsx sets data-theme before paint; this reads it and flips it. */
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => typeof document !== "undefined" && document.documentElement.dataset.theme === "dark");
+  const toggle = () => {
+    const next = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    setDark(!dark);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      /* keep it for this page only */
+    }
+  };
+  return (
+    <button
+      type="button"
+      className="icon-btn size-8 text-ink-3 hover:text-ink"
+      onClick={toggle}
+      aria-label="Dark mode"
+      aria-pressed={dark}
+      title={dark ? "Switch to light mode" : "Switch to dark mode"}
+    >
+      {dark ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
+  );
+}
+
 const MENU = [
   { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
   { href: "/stats", label: "My Stats", icon: BarChart3 },
@@ -174,14 +203,17 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
 
   return (
     <div ref={box} className="relative flex flex-col gap-2.5 pt-3">
-      <button
-        className="icon-btn size-8 text-ink-3 hover:text-ink group-data-[collapsed]/shell:mx-auto"
-        onClick={onToggle}
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-      >
-        {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-      </button>
+      <div className="flex items-center gap-1 group-data-[collapsed]/shell:flex-col">
+        <button
+          className="icon-btn size-8 text-ink-3 hover:text-ink"
+          onClick={onToggle}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
+        <ThemeToggle />
+      </div>
       <div className="flex flex-col gap-2 px-2 group-data-[collapsed]/shell:hidden">
         <div className="flex items-center justify-between gap-2 text-[15px]">
           <span className="flex items-center gap-2 text-ink-2">

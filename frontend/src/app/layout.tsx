@@ -13,9 +13,15 @@ export const metadata: Metadata = {
   description: "Every teammate's coding agent, live, on one board.",
 };
 
+/** Runs before first paint, so a saved dark theme never flashes light. Key and values: ThemeToggle in Shell. */
+const THEME_SCRIPT = `try{document.documentElement.dataset.theme=localStorage.getItem("imploa-factory:theme")==="dark"?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}`;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="h-full">
+    <html lang="en" className="h-full" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="h-full">
         <FactoryProvider>
           {/* Shell reads the URL; Suspense gives prerendering a static fallback. */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
 import { createPortal } from "react-dom";
 import { ShieldCheck, X } from "lucide-react";
@@ -49,8 +49,8 @@ export function Avatar({
   return (
     <span
       title={teammate.name}
-      className={`inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ringCls}`}
-      style={{ width: size, height: size, background: tile(teammate.id), fontSize: Math.max(15, size * 0.4) }}
+      className={`avatar-tile inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ringCls}`}
+      style={{ width: size, height: size, "--tile": tile(teammate.id), fontSize: Math.max(15, size * 0.4) } as CSSProperties}
     >
       {initials(teammate.name).slice(0, size < 38 ? 1 : 2)}
     </span>
@@ -98,12 +98,12 @@ export function ScoreRing({ scores, size = 34 }: { scores: ScoreResult[]; size?:
   const passed = scores.filter((s) => s.passed).length;
   const r = size / 2 - 3;
   const c = 2 * Math.PI * r;
-  const color = total === 0 ? "#d4d4d4" : passed === total ? "var(--color-green)" : "var(--color-red)";
+  const color = total === 0 ? "var(--ring-empty)" : passed === total ? "var(--color-green)" : "var(--color-red)";
   const label = total === 0 ? "Not scored yet" : `${passed} of ${total} scorers passed`;
   return (
     <span className="relative inline-grid shrink-0 place-items-center" title={label} aria-label={label}>
       <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#ececec" strokeWidth={4} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ring-track)" strokeWidth={4} />
         {total > 0 && (
           <circle
             cx={size / 2}
@@ -135,7 +135,7 @@ export function Modal({ onClose, title, children, wide }: { onClose: () => void;
   // fixed overlay, and a diff row would hand it its monospace font and colour.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/25 p-6 font-sans text-ink"
+      className="fixed inset-0 z-50 grid place-items-center bg-scrim p-6 font-sans text-ink"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className={`card rise w-full shadow-xl ${wide ? "max-w-2xl" : "max-w-lg"}`} role="dialog" aria-label={title}>

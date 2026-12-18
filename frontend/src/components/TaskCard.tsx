@@ -92,7 +92,7 @@ export function TaskCard({
       onDragStart={(e) => e.preventDefault()}
       className={`group card relative transition-shadow select-none hover:shadow-md ${onPointerDown ? "cursor-grab active:cursor-grabbing" : ""} ${
         floating ? "shadow-2xl" : "rise"
-      } ${glow ? "glow border-2 bg-[#fffdf7]" : "bg-card"}`}
+      } ${glow ? "glow border-2 bg-attention" : "bg-card"}`}
     >
       {quick && question ? (
         <>
@@ -159,7 +159,7 @@ export function TaskCard({
 function QuestionPrompt({ prompt, bare }: { prompt: string; bare?: boolean }) {
   return (
     <div
-      className={`flex items-start gap-2 text-[15px] font-medium text-[#6b3d00] ${
+      className={`flex items-start gap-2 text-[15px] font-medium text-question ${
         bare ? "" : "mt-3 rounded-xl border border-amber-line bg-amber-bg px-3 py-2.5"
       }`}
     >
