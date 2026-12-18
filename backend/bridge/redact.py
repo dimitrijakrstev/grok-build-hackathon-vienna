@@ -13,6 +13,8 @@ Rules, applied in order (each is one linear-time regex pass; no nested quantifie
    headers (`X-Api-Key: ...`), `scheme://user:password@host`, and CLI flags such as `--token X`.
 4. Assignments whose name looks secret (see `is_secret_name`): `.env`/shell `NAME=value`,
    `export NAME="value"`, `NAME = value`, YAML `name: value`, JSON `"name": "value"`.
+5. Personal data: e-mail addresses become `[REDACTED:email]` (bot and `git@` addresses stay), and
+   home directories `/Users/<name>` and `/home/<name>` become `~`.
 
 What counts as a value in rule 4 is deliberately narrow, so code stays readable:
 
@@ -215,6 +217,23 @@ _CURL_USER = re.compile(
 )
 
 
+# Personal data. `/Users/<name>` and `/home/<name>` become `~`; the lookbehind skips URL paths
+# (`host/home/x`) and a `~` left by an earlier pass, so the rule is idempotent.
+_HOME_DIR = re.compile(r"(?<![\w.~-])/(?:Users|home)/[A-Za-z0-9._-]+")
+_EMAIL = re.compile(
+    r"(?<![A-Za-z0-9._%+-])(?P<local>[A-Za-z0-9._%+-]+)@"
+    r"(?P<domain>[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24})(?![A-Za-z0-9-])"
+)
+
+
+def _email(m: re.Match[str]) -> str:
+    """Bot and git-transport addresses (`noreply@...`, `git@github.com`) name no person: kept."""
+    local, domain = m.group("local").lower(), m.group("domain").lower()
+    if local == "git" or local.startswith(("noreply", "no-reply")) or domain.endswith("noreply.github.com"):
+        return m.group(0)
+    return MARK.format("email")
+
+
 def _sub_secret(m: re.Match[str]) -> str:
     return m.group(1) + MARK.format("secret")
 
@@ -295,6 +314,8 @@ _RULES: list[tuple[re.Pattern[str], str | Callable[[re.Match[str]], str]]] = [
     (_JSON_FIELD, _json_field),
     (_ASSIGN, _assign),
     (_YAML_FIELD, _yaml_field),
+    (_EMAIL, _email),
+    (_HOME_DIR, "~"),
 ]
 
 
