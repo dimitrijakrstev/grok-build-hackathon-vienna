@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { Plus } from "lucide-react";
+import { AssigneePicker } from "@/components/AssigneePicker";
 import { TaskCard } from "@/components/TaskCard";
-import { Avatar, Modal, PageHead } from "@/components/ui";
+import { Modal, PageHead } from "@/components/ui";
 import type { TaskStatus } from "@/lib/contract";
 import { COLUMNS } from "@/lib/format";
 import { useFactory } from "@/lib/useFactory";
@@ -111,19 +112,7 @@ function NewTaskDialog({ onClose }: { onClose: () => void }) {
         </label>
         <div className="flex flex-col gap-2">
           <span className="label">Assign to</span>
-          <div className="flex flex-wrap gap-2">
-            {snapshot?.teammates.map((t) => (
-              <button
-                type="button"
-                key={t.id}
-                className={`pill border border-line pl-1.5 ${assignee === t.id ? "pill-active border-ink" : ""}`}
-                onClick={() => setAssignee(assignee === t.id ? null : t.id)}
-              >
-                <Avatar teammate={t} size={26} />
-                {t.name}
-              </button>
-            ))}
-          </div>
+          <AssigneePicker people={snapshot?.teammates ?? []} value={assignee} onChange={setAssignee} />
         </div>
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>
