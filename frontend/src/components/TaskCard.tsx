@@ -9,7 +9,17 @@ import { useFactory, useNow } from "@/lib/useFactory";
 import { NoteCount, PinNoteButton } from "./notes";
 import { Avatar, HarnessBadge, ModeBadge, PreventedBadge, ScoreRing, useTeammate } from "./ui";
 
-export function TaskCard({ task }: { task: Task }) {
+export function TaskCard({
+  task,
+  dragging,
+  onDragStart,
+  onDragEnd,
+}: {
+  task: Task;
+  dragging?: boolean;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
+}) {
   const { snapshot, events, patchTask } = useFactory();
   const now = useNow();
   const [menu, setMenu] = useState(false);
@@ -59,9 +69,21 @@ export function TaskCard({ task }: { task: Task }) {
   );
 
   return (
-    <div className={`group card rise relative bg-card transition-shadow hover:shadow-md ${glow ? "glow" : ""}`}>
+    <div
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", task.id);
+        setMenu(false);
+        onDragStart?.();
+      }}
+      onDragEnd={onDragEnd}
+      className={`group card rise relative cursor-grab bg-card transition-[box-shadow,opacity] hover:shadow-md active:cursor-grabbing ${
+        glow ? "glow" : ""
+      } ${dragging ? "opacity-40" : ""}`}
+    >
       {run ? (
-        <Link href={`/runs/${run.id}`} className="block p-4">
+        <Link href={`/runs/${run.id}`} draggable={false} className="block p-4">
           {body}
         </Link>
       ) : (
