@@ -59,7 +59,7 @@ export default function RunsPage() {
 
   return (
     <>
-      <PageHead title="Activity" sub="Every piece of work your engineers have given to an AI agent, newest first">
+      <PageHead title="Activity" sub="Every AI agent session, newest first">
         <div className="flex flex-wrap items-center gap-1">
           {FILTERS.map((f) => {
             const n = snapshot.runs.filter((r) => byTeammate(r) && match[f](r)).length;

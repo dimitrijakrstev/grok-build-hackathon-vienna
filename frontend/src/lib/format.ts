@@ -24,7 +24,7 @@ export const HARNESS: Record<Harness, string> = {
   "t3-code": "T3 Code",
   "grok-build": "Grok Build",
   opencode: "OpenCode",
-  custom: "Other agent",
+  custom: "Custom agent",
 };
 
 export const COLUMNS: { status: TaskStatus; label: string }[] = [

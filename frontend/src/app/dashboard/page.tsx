@@ -287,8 +287,7 @@ function PassRates({ scores }: { scores: ScoreResult[] }) {
               <p className="flex items-baseline gap-3 text-base">
                 <span className="min-w-0 flex-1 truncate font-medium">{SCORERS[name].label}</span>
                 <span className="text-[15px] text-ink-3 tabular-nums">{results.length ? `${passed} of ${results.length} passed` : "Not checked yet"}</span>
-                {/* Rounded down, so 100% always means every session passed. */}
-                <span className="w-12 text-right font-semibold tabular-nums">{results.length ? `${Math.floor(share * 100)}%` : "–"}</span>
+                <span className="w-12 text-right font-semibold tabular-nums">{results.length ? `${Math.round(share * 100)}%` : "–"}</span>
               </p>
               <Track share={share} color="var(--chart-2)" />
             </li>

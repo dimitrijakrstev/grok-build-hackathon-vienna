@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, ExternalLink, EyeOff, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, ExternalLink, ShieldCheck } from "lucide-react";
 import type { Question, Run, RunEvent, StickyNote } from "@/lib/contract";
 import { clock, describeTool, toSteps, toolSummary, type Step } from "@/lib/format";
 import { NoteCard, PinNoteButton } from "./notes";
@@ -50,9 +50,6 @@ export function StepList({
             </div>
             {pinned.length > 0 && (
               <div className="mt-3 flex flex-col gap-2">
-                <p className="flex items-center gap-1.5 text-[15px] font-medium text-ink-3">
-                  <EyeOff size={15} aria-hidden /> Private note for engineer — never sent to AI
-                </p>
                 {pinned.map((n) => (
                   <NoteCard key={n.id} note={n} />
                 ))}

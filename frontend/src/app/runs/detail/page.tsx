@@ -118,10 +118,7 @@ function RunDetail() {
           {forOwner.length > 0 && (
             <section className="max-h-[40%] shrink-0 overflow-y-auto border-b border-line px-6 py-4">
               <div className="mx-auto flex max-w-3xl flex-col gap-2">
-                <div>
-                  <p className="font-semibold">Notes for {owner?.name ?? "the engineer"}</p>
-                  <p className="text-[15px] text-ink-3">Private note for engineer — never sent to AI</p>
-                </div>
+                <p className="font-semibold">Notes for {owner?.name ?? "the engineer"}</p>
                 {forOwner.map((n) => (
                   <NoteCard key={n.id} note={n} showWhere />
                 ))}
