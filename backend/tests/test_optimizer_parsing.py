@@ -103,8 +103,18 @@ def test_a_guardrail_that_would_block_ordinary_tool_calls_is_refused(pattern):
 
 
 def test_a_tool_scoped_rule_is_only_checked_against_that_tool():
-    # README.md is an ordinary Read input, but this rule only covers Write.
-    validate_factory_file("guardrail", "factory/guardrails.yaml", _with_rule(tool="Write", pattern="README"))
+    # README.md is an ordinary Read input, but this rule only covers Edit.
+    validate_factory_file("guardrail", "factory/guardrails.yaml", _with_rule(tool="Edit", pattern="README"))
+
+
+@pytest.mark.parametrize("tool", ["Write", "MultiEdit", "Glob", "WebFetch", "Task"])
+def test_a_catch_all_rule_for_a_tool_without_its_own_sample_is_refused(tool):
+    with pytest.raises(ValueError, match="too broad"):
+        validate_factory_file("guardrail", "factory/guardrails.yaml", _with_rule(tool=tool, pattern=".*"))
+
+
+def test_a_narrow_rule_for_a_tool_without_its_own_sample_is_accepted():
+    validate_factory_file("guardrail", "factory/guardrails.yaml", _with_rule(tool="Write", pattern=r"\.env$"))
 
 
 def test_a_broad_rule_already_in_the_file_does_not_block_later_proposals():
@@ -125,9 +135,13 @@ def test_a_whitespace_only_title_problem_or_solution_is_refused(field):
         ProposeChange.model_validate(args)
 
 
-def test_title_problem_and_solution_are_squashed_to_one_line():
-    args = ProposeChange.model_validate(propose(guardrails_with_new_rule()) | {"title": "  Block\n .env  "})
+def test_the_title_is_one_line_and_problem_and_solution_keep_their_line_breaks():
+    solution = "Add a guardrail:\n\n- block `cat .env`\n- block `head .env`"
+    args = ProposeChange.model_validate(
+        propose(guardrails_with_new_rule()) | {"title": "  Block\n .env  ", "solution": f"\n{solution}  \n"}
+    )
     assert args.title == "Block .env"
+    assert args.solution == solution
 
 
 def raw_turns(*turns):

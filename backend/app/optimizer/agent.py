@@ -61,11 +61,17 @@ class ProposeChange(_Args):
     problem: str = Field(min_length=1)
     solution: str = Field(min_length=1)
 
-    @field_validator("title", "problem", "solution", mode="before")
+    # Before the length checks, so a whitespace-only value is refused, not kept as "".
+    @field_validator("title", mode="before")
     @classmethod
-    def _squash_whitespace(cls, value: object) -> object:
-        # before the length checks, so a whitespace-only value is refused, not kept as ""
+    def _one_line(cls, value: object) -> object:
         return " ".join(value.split()) if isinstance(value, str) else value
+
+    @field_validator("problem", "solution", mode="before")
+    @classmethod
+    def _trimmed(cls, value: object) -> object:
+        # line breaks stay: lists and code examples go into the factory PR body as markdown
+        return value.strip() if isinstance(value, str) else value
 
 
 def _tool(name: str, description: str, model: type[BaseModel]) -> dict[str, Any]:
@@ -264,7 +270,13 @@ def validate_factory_file(kind: str, repo_path: str, content: str, old: str | No
         if dropped:
             raise ValueError(f"keep every existing rule unchanged; changed or removed: {dropped}")
         for rule in (r for r in rules if r not in old_rules):  # rules already applied stay as they are
-            for tool, tool_input in BENIGN_CALLS:
+            # A rule for a tool with no sample of its own (Write, Glob, WebFetch...) gets every
+            # sample input under its tool name, so `{tool: Write, pattern: '.*'}` is caught too.
+            known = {tool for tool, _ in BENIGN_CALLS}
+            calls = BENIGN_CALLS
+            if rule["tool"] not in known | {"*"}:
+                calls = tuple((rule["tool"], tool_input) for _, tool_input in BENIGN_CALLS)
+            for tool, tool_input in calls:
                 if find_match([rule], tool, tool_input):
                     raise ValueError(
                         f"rule {rule['id']!r} is too broad: it blocks the ordinary {tool} call {tool_input}"

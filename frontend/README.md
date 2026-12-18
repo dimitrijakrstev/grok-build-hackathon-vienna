@@ -11,7 +11,7 @@ cp .env.example .env.local     # set NEXT_PUBLIC_API_URL=http://<server-ip>:8000
 pnpm dev                       # http://localhost:3000
 ```
 
-Without `NEXT_PUBLIC_API_URL` the board talks to port 8000 on the host that served it, so `http://<ip>:3000` reaches `http://<ip>:8000` even after the IP changes. It never falls back to sample data: if the server is down, the sidebar says "Disconnected". For dev without a server, set `NEXT_PUBLIC_API_URL=fixtures` to run on `src/lib/fixtures.ts`; the sidebar then says "Dev fixtures".
+Without `NEXT_PUBLIC_API_URL` the board talks to port 8000 on the host that served it, so `http://<ip>:3000` reaches `http://<ip>:8000` even after the IP changes. It never falls back to sample data: if the server is down, the sidebar says "Disconnected". For dev without a server, set `NEXT_PUBLIC_API_URL=fixtures` to run on [`src/lib/fixtures.ts`](src/lib/fixtures.ts); the sidebar then says "Dev fixtures". Both rules live in `apiUrl()` and `USING_FIXTURES` in [`src/lib/useFactory.tsx`](src/lib/useFactory.tsx). Behind HTTPS or a tunnel the guess is wrong, so set `NEXT_PUBLIC_API_URL` there.
 
 Check: `pnpm tsc --noEmit && pnpm lint && pnpm build`
 

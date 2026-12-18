@@ -27,8 +27,11 @@ export default function RunsPage() {
   const [picked, setTeammate] = useState<string>("");
   if (!snapshot) return null;
 
-  // A teammate who left the snapshot (server restart, replay) no longer filters the list.
-  const teammate = snapshot.teammates.some((t) => t.id === picked) ? picked : "";
+  // A teammate who left the snapshot (server restart, replay) is forgotten, so the filter
+  // does not come back on its own when they reconnect.
+  const gone = picked !== "" && !snapshot.teammates.some((t) => t.id === picked);
+  if (gone) setTeammate("");
+  const teammate = gone ? "" : picked;
   const match: Record<Filter, (r: Run) => boolean> = {
     All: () => true,
     Running: (r) => r.status === "running",
