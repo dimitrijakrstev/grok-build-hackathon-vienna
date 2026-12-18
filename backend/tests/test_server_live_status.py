@@ -21,7 +21,7 @@ def test_error_preserves_the_question_until_answered(tmp_path):
         question = ask(http)
         post_events(http, event_body(2, "error"), event_body(3, "done"))
         assert statuses(http) == ("needs_input", "needs_input")
-        ok(http.post("/api/runs", json=run_body(status="failed", ended_at=NOW)))
+        ok(http.post("/api/runs", json=run_body(tokens_in=5)))  # a mid-run usage update
         assert statuses(http) == ("needs_input", "needs_input")
 
     with server(tmp_path) as http:
@@ -96,3 +96,53 @@ def test_replacing_a_link_detaches_the_previous_runs_question(tmp_path, via):
         assert state.questions[0].task_id is None
         assert next(r for r in state.runs if r.id == "r1").task_id is None
         assert statuses(http, "r2") == ("running", "in_progress")
+
+
+@pytest.mark.parametrize(
+    ("final", "expected"), [("done", ("done", "done")), ("failed", ("failed", "in_progress"))]
+)
+def test_a_bridge_that_exits_unanswered_settles_its_question(tmp_path, final, expected):
+    """The bridge's last post carries `ended_at`: nobody is left to take an answer."""
+    with server(tmp_path) as http:
+        question = ask(http)
+        ok(http.post("/api/runs", json=run_body(status=final, ended_at=NOW)))
+        state = snapshot(http)
+        assert statuses(http) == expected
+        assert state.runs[0].ended_at is not None
+        assert [(q.status, q.answered_by) for q in state.questions] == [("answered", None)]
+        late = http.post(f"/api/questions/{question}/answer", json={"answer": "9000", "by": "dime"})
+        assert late.status_code == 409
+
+    with server(tmp_path) as http:
+        assert statuses(http) == expected
+
+
+def test_a_final_post_that_still_claims_to_wait_ends_the_run(tmp_path):
+    with server(tmp_path) as http:
+        ask(http)
+        ok(http.post("/api/runs", json=run_body(status="needs_input", ended_at=NOW)))
+        assert statuses(http) == ("done", "done")
+        assert [q.status for q in snapshot(http).questions] == ["answered"]
+
+
+def test_a_final_post_cannot_hide_a_failure(tmp_path):
+    with server(tmp_path) as http:
+        ok(http.post("/api/runs", json=run_body()))
+        post_events(http, event_body(1, "error"))
+        ok(http.post("/api/runs", json=run_body(status="done", ended_at=NOW)))
+        assert statuses(http) == ("failed", "in_progress")
+
+
+@pytest.mark.parametrize("via", ["link", "relink"])
+def test_linking_a_waiting_card_to_an_imported_run_resets_it(tmp_path, via):
+    with server(tmp_path) as http:
+        ask(http)
+        card = snapshot(http).tasks[0]
+        assert card.status == "needs_input"
+        ok(http.post("/api/runs", json=backfill_body()))
+        if via == "relink":
+            ok(http.patch(f"/api/tasks/{card.id}", json={"run_id": None}))
+            ok(http.patch(f"/api/tasks/{card.id}", json={"status": "needs_input"}))
+        moved = ok(http.patch(f"/api/tasks/{card.id}", json={"run_id": "b1"}))
+        assert (moved["status"], moved["run_id"]) == ("up_next", "b1")
+        assert ok(http.patch(f"/api/tasks/{card.id}", json={"status": "done"}))["status"] == "done"

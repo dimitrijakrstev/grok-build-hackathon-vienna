@@ -217,7 +217,7 @@ def test_empty_and_reference_values_stay() -> None:
         "api_key: str | None = None",
         "token: Optional[str] = Field(default=None)",
         "max_tokens: int = 4000",
-        "PWD=/Users/dime/repo",
+        "PWD=/srv/dime/repo",  # PWD is not a secret name (home paths have their own test)
         "AUTHOR=dime",
         "Read the XAI_API_KEY from .env and never print it.",
         "def redact_text(text: str) -> str:",
@@ -488,3 +488,96 @@ def test_an_escaped_quote_does_not_end_a_nested_json_secret():
     out = redact_text(json.dumps({"body": inner}))
     assert "tail9" not in out
     assert json.loads(json.loads(out)["body"])["note"] == "kept"
+
+
+# --- personal data: e-mail addresses and home directories ----------------------------------------
+
+EMAIL = "jane.doe" + "@" + "example-mail.com"  # fictional
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"Author: Jane Doe <{EMAIL}>",
+        f"ping {EMAIL}, then the board",
+        f'{{"email": "{EMAIL}"}}',
+        f"Co-Authored-By: Jane <{EMAIL.upper()}>",
+    ],
+)
+def test_email_addresses_are_redacted(text: str) -> None:
+    out = redact_text(text)
+    assert "jane.doe" not in out.lower()
+    assert "example-mail" not in out.lower()
+    assert "[REDACTED:email]" in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Co-Authored-By: Claude <noreply@anthropic.com>",
+        "Co-authored-by: Codex <noreply@openai.com>",
+        "git clone git@github.com:team/repo.git",
+        "12345+jane@users.noreply.github.com",
+        "\n@router.post('/api/runs')\ndef create(): ...",
+        "pnpm add react@18.2.0 and @types/node",
+        "ssh dime@10.12.3.111",
+    ],
+)
+def test_non_personal_at_signs_are_kept(text: str) -> None:
+    assert redact_text(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("/Users/jane/Desktop/repo/.env", "~/Desktop/repo/.env"),
+        ("cd /home/jane/work && ls", "cd ~/work && ls"),
+        ('{"cwd": "/Users/jane.doe"}', '{"cwd": "~"}'),
+        ("file:///Users/jane/x.html", "file://~/x.html"),
+        ("-rw-------@ 1 jane  staff  /Users/jane/.ssh/id", "-rw-------@ 1 jane  staff  ~/.ssh/id"),
+    ],
+)
+def test_home_directories_become_tilde(text: str, expected: str) -> None:
+    assert redact_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://example.com/home/page",
+        "http://localhost:5173/Users/list",
+        "src/home/view.tsx",
+        "/Users/",
+    ],
+)
+def test_paths_that_are_not_a_home_directory_are_kept(text: str) -> None:
+    assert redact_text(text) == text
+
+
+def test_redact_args_cleans_home_paths_and_emails() -> None:
+    out = redact_args({"file_path": "/Users/jane/repo/a.py", "body": f"mail {EMAIL}"})
+    assert out == {"file_path": "~/repo/a.py", "body": "mail [REDACTED:email]"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{EMAIL} /Users/jane/x",
+        "/Users/a/Users/b",
+        "/Users//Users/b",
+        f"~/Users/jane {EMAIL}@{EMAIL}",
+    ],
+)
+def test_personal_data_redaction_is_idempotent(text: str) -> None:
+    once = redact_text(text)
+    assert redact_text(once) == once
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["a@" * 50_000, "a." * 100_000 + "@", "x" * 100_000 + "@" + "b." * 50_000, "/Users/" * 30_000],
+)
+def test_personal_data_rules_do_not_backtrack(text: str) -> None:
+    start = time.perf_counter()
+    redact_text(text)
+    assert time.perf_counter() - start < 1.0
