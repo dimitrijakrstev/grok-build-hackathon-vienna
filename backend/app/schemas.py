@@ -106,11 +106,11 @@ class EventKind(StrEnum):
     ASSISTANT = "assistant"  # agent text
     TOOL_CALL = "tool_call"
     TOOL_RESULT = "tool_result"
-    QUESTION = "question"  # agent needs a human decision; see Question
+    QUESTION = "question"  # text = the question, args = {"options": ["a", "b"]}; server makes a Question
     ANSWER = "answer"  # human answer sent back through the bridge
     FOLLOW_UP = "follow_up"  # human steering message sent through the bridge
     BLOCKED = "blocked"  # a factory guardrail stopped a tool call ("prevented")
-    ARTIFACT = "artifact"
+    ARTIFACT = "artifact"  # args = an Artifact: {"kind", "label", "url"}
     ERROR = "error"
     DONE = "done"
 
@@ -155,11 +155,11 @@ class NoteAnchor(Model):
     @model_validator(mode="after")
     def _has_fields_for_kind(self) -> NoteAnchor:
         required = {
-            "task": {"task_id": self.task_id},
-            "run_step": {"run_id": self.run_id, "event_id": self.event_id},
-            "diff_line": {"file": self.file, "line": self.line},
+            "task": ["task_id"],
+            "run_step": ["run_id", "event_id"],
+            "diff_line": ["file", "line"],
         }[self.kind]
-        missing = [name for name, value in required.items() if value is None]
+        missing = [name for name in required if getattr(self, name) is None]
         if missing:
             raise ValueError(f"a {self.kind} anchor needs {', '.join(missing)}")
         return self

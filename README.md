@@ -17,7 +17,7 @@ A dev team where everyone runs coding agents in a private terminal has no idea w
 
 | Criterion | Where to look |
 |---|---|
-| Agent capability (30%) | Steerable agents through the bridge ([`backend/bridge/`](backend/bridge/)); the Grok-4.7 optimizer agent with tools ([`backend/app/optimizer/`](backend/app/optimizer/)) that opens real PRs; guardrails enforced in code ([`factory/guardrails.yaml`](factory/guardrails.yaml)) |
+| Agent capability (30%) | Steerable agents through the bridge ([`backend/bridge/`](backend/bridge/)); the Grok-4.7 optimizer agent with tools ([`backend/app/optimizer/`](backend/app/optimizer/)) whose fixes become real PRs ([`backend/app/factory_git.py`](backend/app/factory_git.py)); guardrails enforced in code ([`factory/guardrails.yaml`](factory/guardrails.yaml)) |
 | Usefulness & impact (25%) | Imploa's stated pain, shown on our own real sessions from today ([`SPEC.md` § 1](SPEC.md)) |
 | Use of Grok Build (15%) | `grok-4.7` judges and optimizer, `grok-4.3` run summaries, all through one capped, Langfuse-traced client ([`backend/app/grok/`](backend/app/grok/)) |
 | Creativity (15%) | Sticky notes pinned to a diff line for the human, not the agent; a factory that rewrites its own rules; a board that shows its own build |
@@ -31,6 +31,13 @@ cd backend && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 
 cd frontend && pnpm install && pnpm dev                                           # board on :3000
 cd backend && uv run python -m bridge.run --teammate <you> --harness claude-code "<task>"   # a steerable agent
 cd backend && uv run python -m bridge.backfill --teammate <you> --since 12:00             # your earlier sessions
+```
+
+The server saves its state to `data/` and picks it up again after a restart. Two environment variables cover the stage fallback:
+
+```bash
+FACTORY_RECORD=../data/replay/demo.jsonl uv run uvicorn app.main:app --host 0.0.0.0   # record the live stream
+FACTORY_MODE=replay uv run uvicorn app.main:app --host 0.0.0.0                        # play it back, badged REPLAY
 ```
 
 Checks: `cd backend && uv run ruff check . && uv run pytest -q` · `cd frontend && pnpm tsc --noEmit && pnpm lint && pnpm build`
@@ -47,7 +54,7 @@ Details: [`SPEC.md` § 5](SPEC.md) and [ADR 0001](docs/adr/0001-stack-and-topolo
 ## Honesty notes
 
 - The data is our own team's real agent sessions from today, redacted on each laptop before sending ([`backend/bridge/redact.py`](backend/bridge/redact.py)). Nothing is seeded or fictional.
-- Replay Mode exists only as a stage fallback and puts a REPLAY badge on every screen.
+- Replay Mode exists only as a stage fallback and puts a REPLAY badge on every screen. The loader marks every recorded run as a view-only replay, and the server refuses changes ([`backend/app/replay.py`](backend/app/replay.py)).
 - There is no authentication: it is a LAN demo on our own machines.
 
 ## Pre-existing work
