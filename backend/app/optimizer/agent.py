@@ -23,7 +23,7 @@ from app.grok.transcript import render_run
 from app.optimizer.cluster import pick_cluster
 from app.schemas import Cluster, Proposal, Run, RunEvent, ScoreResult
 
-MODEL = "grok-4.7"
+MODEL: client.GrokModel = "grok-4.7"
 MAX_TURNS = 8
 MAX_USD = 0.50
 TURN_MAX_USD = 0.15
@@ -215,18 +215,22 @@ def validate_factory_file(kind: str, repo_path: str, content: str, old: str | No
         if name != "guardrails.yaml":
             raise ValueError("a guardrail change must target factory/guardrails.yaml")
         rules = _guardrail_rules(content)
-        ids = [r.get("id") for r in rules if isinstance(r, dict)]
-        if len(ids) != len(rules) or len(set(ids)) != len(ids):
-            raise ValueError("every rule must be a mapping with a unique id")
-        for rule in rules:
-            if set(rule) != GUARDRAIL_KEYS or not all(
-                isinstance(rule[k], str) and rule[k] for k in GUARDRAIL_KEYS
+        for i, rule in enumerate(rules):
+            if not (
+                isinstance(rule, dict)
+                and set(rule) == GUARDRAIL_KEYS
+                and all(isinstance(rule[k], str) and rule[k] for k in GUARDRAIL_KEYS)
             ):
-                raise ValueError(f"rule {rule.get('id')!r} must have exactly string {sorted(GUARDRAIL_KEYS)}")
+                raise ValueError(
+                    f"rule #{i + 1} must be a mapping of exactly non-empty strings {sorted(GUARDRAIL_KEYS)}"
+                )
             try:
                 re.compile(rule["pattern"])
             except re.error as exc:
                 raise ValueError(f"rule {rule['id']!r} pattern is not a valid regex: {exc}") from exc
+        ids = [rule["id"] for rule in rules]
+        if len(set(ids)) != len(ids):
+            raise ValueError("every rule needs a unique id")
         if old is not None:
             dropped = [r.get("id") for r in _guardrail_rules(old) if r not in rules]
             if dropped:
@@ -294,9 +298,11 @@ async def run_optimizer(
         f"wasted spend: ${cluster.wasted_usd:.2f}\nfactory files: {files}"
     )
     spent, previous_id, prior_tokens = 0.0, None, 0
-    for _ in range(MAX_TURNS):
+    stop = f"no proposal after {MAX_TURNS} turns"
+    for turn in range(1, MAX_TURNS + 1):
         turn_usd = min(TURN_MAX_USD, MAX_USD - spent)
         if turn_usd < MIN_TURN_USD:
+            stop = f"run budget ${MAX_USD:.2f} used up before turn {turn}"
             break
         try:
             result = await client.respond(
@@ -311,7 +317,11 @@ async def run_optimizer(
                 purpose="optimizer",
             )
         except client.BudgetTooSmall:
-            break  # the context has outgrown what is left of this run's budget
+            stop = f"context outgrew the ${turn_usd:.2f} left for turn {turn}"
+            break
+        except client.GrokCallFailed as exc:
+            spent += exc.cost_usd
+            raise OptimizerFailed(f"turn {turn} failed after sending (spent ${spent:.4f}): {exc}") from exc
         spent += result.cost_usd
         previous_id, prior_tokens = result.response_id, result.tokens_in + result.tokens_out
         if not result.tool_calls:
@@ -327,7 +337,7 @@ async def run_optimizer(
                 return cluster, output.model_copy(update={"grok_cost_usd": round(spent, 6)})
             outputs.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
         turn_input = outputs
-    raise OptimizerFailed(f"no valid proposal after {MAX_TURNS} turns or ${MAX_USD:.2f} (spent ${spent:.4f})")
+    raise OptimizerFailed(f"{stop} (spent ${spent:.4f})")
 
 
 def _run_tool(ctx: _Context, name: str, raw_args: str) -> str | Proposal:
