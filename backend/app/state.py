@@ -271,7 +271,10 @@ class Store:
         if any(event.run_id != run_id for event in events):
             raise Invalid(f"every event must have run_id {run_id}")
         try:
-            lines = {event.seq: event.model_dump_json() + "\n" for event in events}
+            # The first occurrence wins in memory and must also win after a restart.
+            lines: dict[int, str] = {}
+            for event in events:
+                lines.setdefault(event.seq, event.model_dump_json() + "\n")
         except PydanticSerializationError as error:
             raise Invalid(f"an event can't be stored as JSON: {error}") from error
         known = self._events[run_id]
