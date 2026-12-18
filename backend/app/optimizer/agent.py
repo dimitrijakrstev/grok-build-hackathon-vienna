@@ -22,6 +22,7 @@ from app.grok import client
 from app.grok.transcript import render_run
 from app.optimizer.cluster import pick_cluster
 from app.schemas import Cluster, Proposal, Run, RunEvent, ScoreResult
+from app.scorers.judge import loads_json
 
 MODEL: client.GrokModel = "grok-4.7"
 MAX_TURNS = 8
@@ -172,7 +173,7 @@ class _Context:
 
     def propose_change(self, args: ProposeChange) -> Proposal:
         full, repo_path = self.factory_path(args.target_file)
-        new = args.new_content if args.new_content.endswith("\n") else args.new_content + "\n"
+        new = clean_content(args.new_content)
         old = full.read_text(encoding="utf-8") if full.is_file() else None
         validate_factory_file(args.kind, repo_path, new, old)
         diff = unified_diff(repo_path, old, new)
@@ -181,9 +182,9 @@ class _Context:
         return Proposal(
             id=uuid.uuid4().hex[:12],
             cluster_id=self.cluster.id,
-            title=args.title,
-            problem=args.problem,
-            solution=args.solution,
+            title=" ".join(args.title.split()),
+            problem=args.problem.strip(),
+            solution=args.solution.strip(),
             kind=args.kind,
             target_file=repo_path,
             unified_diff=diff,
@@ -192,6 +193,18 @@ class _Context:
 
 
 GUARDRAIL_KEYS = {"id", "tool", "pattern", "message"}
+_WHOLE_FENCE = re.compile(r"\s*```[\w.-]*[ \t]*\n(.*?)\n?```\s*", re.DOTALL)
+# Ordinary tool inputs a guardrail must not block, or every agent would stop working.
+BENIGN_INPUTS = ("", "ls", "git status", "uv run pytest -q", "pnpm build", "README.md")
+
+
+def clean_content(text: str) -> str:
+    """The proposed file as git stores it: no wrapping code fence, LF endings, one final newline."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    fenced = _WHOLE_FENCE.fullmatch(text)
+    if fenced:
+        text = fenced.group(1)
+    return text.rstrip("\n") + "\n"
 
 
 def _guardrail_rules(content: str) -> list:
@@ -225,9 +238,14 @@ def validate_factory_file(kind: str, repo_path: str, content: str, old: str | No
                     f"rule #{i + 1} must be a mapping of exactly non-empty strings {sorted(GUARDRAIL_KEYS)}"
                 )
             try:
-                re.compile(rule["pattern"])
+                compiled = re.compile(rule["pattern"])
             except re.error as exc:
                 raise ValueError(f"rule {rule['id']!r} pattern is not a valid regex: {exc}") from exc
+            blocked = [s for s in BENIGN_INPUTS if compiled.search(s)]
+            if blocked:
+                raise ValueError(
+                    f"rule {rule['id']!r} pattern is too broad: it blocks the ordinary input {blocked[0]!r}"
+                )
         ids = [rule["id"] for rule in rules]
         if len(set(ids)) != len(ids):
             raise ValueError("every rule needs a unique id")
@@ -342,7 +360,7 @@ async def run_optimizer(
 
 def _run_tool(ctx: _Context, name: str, raw_args: str) -> str | Proposal:
     try:
-        data = json.loads(raw_args or "{}")
+        data = loads_json(raw_args or "{}")
     except json.JSONDecodeError as exc:
         raise ValueError(f"arguments are not JSON: {exc}") from exc
     if name == "list_failing_runs":

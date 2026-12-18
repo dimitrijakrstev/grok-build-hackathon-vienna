@@ -10,8 +10,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -151,10 +152,38 @@ def _score_id(run_id: str, scorer: str) -> str:
     return raw if len(raw) <= 64 else f"{hashlib.sha1(raw.encode()).hexdigest()[:16]}:{scorer}"
 
 
+# Greedy, to the last closing fence: a JSON string inside may itself hold a ``` fence.
+_FENCE = re.compile(r"```[\w-]*[ \t]*\r?\n(.*)\r?\n[ \t]*```", re.DOTALL)
+_MAX_STARTS = 8
+
+
+def loads_json(text: str) -> Any:
+    """Model output as JSON, tolerating a markdown code fence or prose around one value.
+
+    The xAI API in strict mode returns bare JSON; a CLI transport often wraps it in
+    ```json fences or adds a sentence first. Raises json.JSONDecodeError when no JSON
+    value is found.
+    """
+    text = text.strip().lstrip("\ufeff")
+    fenced = _FENCE.search(text)
+    for candidate in ([fenced.group(1).strip()] if fenced else []) + [text]:
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            pass
+        starts = [i for i, ch in enumerate(candidate) if ch in "{["][:_MAX_STARTS]
+        for start in starts:
+            try:
+                return json.JSONDecoder().raw_decode(candidate, start)[0]
+            except json.JSONDecodeError:
+                continue
+    raise json.JSONDecodeError("no JSON value in the model output", text, 0)
+
+
 def parse_judgement(text: str, run: Run, events: list[RunEvent], cost_usd: float) -> list[ScoreResult]:
     """Parse the model's JSON into ScoreResults. Raises ValueError if it doesn't parse."""
     try:
-        judgement = _Judgement.model_validate(json.loads(text))
+        judgement = _Judgement.model_validate(loads_json(text))
     except (json.JSONDecodeError, ValidationError) as exc:
         raise ValueError(f"judge output did not parse: {exc}") from exc
     by_id = {e.id: e for e in events}

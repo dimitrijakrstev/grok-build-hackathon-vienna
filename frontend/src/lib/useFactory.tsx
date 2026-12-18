@@ -1,8 +1,10 @@
 "use client";
 
 // The one client store. Holds the Snapshot from /ws, applies every WsMessage upsert
-// by id, and exposes the REST actions from SPEC.md section 5. Without
-// NEXT_PUBLIC_API_URL it runs on dev fixtures and says so in the UI.
+// by id, and exposes the REST actions from SPEC.md section 5. Live by default:
+// without NEXT_PUBLIC_API_URL it talks to port 8000 on the host that served the
+// board. Dev fixtures run only when NEXT_PUBLIC_API_URL=fixtures, so a demo build
+// never silently shows sample data.
 
 import {
   createContext,
@@ -30,8 +32,16 @@ import type {
 } from "./contract";
 import { fixtureEvents, fixtureFactory, fixtureSnapshot } from "./fixtures";
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
-export const USING_FIXTURES = API_URL === "";
+const RAW_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/$/, "");
+export const USING_FIXTURES = RAW_API_URL === "fixtures";
+
+/** The server's base URL: the explicit one, else this board's host on port 8000. Browser only. */
+export function apiUrl(): string {
+  if (USING_FIXTURES) return "";
+  if (RAW_API_URL) return RAW_API_URL;
+  if (typeof window === "undefined") return "";
+  return `${window.location.protocol}//${window.location.hostname}:8000`;
+}
 const TEAMMATE_STORAGE_KEY = "imploa-factory:teammate";
 
 function readStoredTeammate(): string | null {
@@ -195,7 +205,7 @@ async function errorDetail(res: Response): Promise<string | null> {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(API_URL + path, {
+  const res = await fetch(apiUrl() + path, {
     method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -259,7 +269,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
     const open = () => {
       setConnection((c) => (c === "disconnected" ? c : "connecting")); // keep the banner while retrying
       const query = me ? `?teammate=${encodeURIComponent(me)}` : "";
-      ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws${query}`);
+      ws = new WebSocket(`${apiUrl().replace(/^http/, "ws")}/ws${query}`);
       ws.onopen = () => {
         retry = 0;
         setConnection("live");
