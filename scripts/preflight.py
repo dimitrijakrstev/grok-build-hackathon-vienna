@@ -3,16 +3,89 @@
 
 import argparse
 import asyncio
+import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
-import httpx
-from websockets.asyncio.client import connect
-
 ROOT = Path(__file__).resolve().parents[1]
+VENV = ROOT / "backend/.venv"
+if (
+    __name__ == "__main__"
+    and Path(sys.prefix).resolve() != VENV.resolve()
+    and (VENV / "bin/python").is_file()
+):
+    # Also use the server's dependencies when invoked as python3 scripts/preflight.py.
+    os.execv(VENV / "bin/python", [str(VENV / "bin/python"), *sys.argv])
+
+import httpx  # noqa: E402
+from websockets.asyncio.client import connect  # noqa: E402
+
 sys.path.insert(0, str(ROOT / "backend"))
+from app.replay import ReplayError, parse_recording  # noqa: E402
 from app.schemas import Snapshot, WsMessage  # noqa: E402
+from bridge.redact import redact_text  # noqa: E402
+
+DEFAULT_REPLAY = ROOT / "data/replay/demo.jsonl"
+PRIVATE = {
+    "API key": re.compile(r"(?:xai-|sk-lf-|pk-lf-|(?<![A-Za-z0-9])sk-|ghp_|gho_|github_pat_)[\w-]+"),
+    "private key": re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----", re.I),
+    "Bearer token": re.compile(r"\bBearer\s+[a-z0-9._~+/-]+", re.I),
+    "home path": re.compile(r"/Users/", re.I),
+    "email": re.compile(r"[\w.+%-]@[\w-]+(?:\.[\w-]+)+"),
+}
+
+
+def reject_constant(_):
+    raise ValueError("non-JSON number")
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from strings(item)
+
+
+def check_replay(path):
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        print("FAIL  Cannot read recording")
+        return 1
+
+    failed = False
+    for number, line in enumerate(raw.splitlines(), 1):
+        try:
+            # Keep every key and value, including any hidden by a duplicate key.
+            value = json.loads(line.decode("utf-8"), object_pairs_hook=list, parse_constant=reject_constant)
+            text = "\0".join(strings(value))
+        except (ValueError, RecursionError):
+            print(f"FAIL  line {number}: invalid JSON or UTF-8")
+            failed = True
+            text = line.decode("utf-8", errors="replace")
+        findings = [label for label, pattern in PRIVATE.items() if pattern.search(text)]
+        if not findings and redact_text(text) != text:
+            findings.append("unredacted sensitive data")
+        if findings:
+            print(f"FAIL  line {number}: possible {', '.join(findings)}")
+            failed = True
+    if failed:
+        return 1
+
+    try:
+        take = parse_recording(path, raw)
+    except ReplayError as error:
+        print(f"FAIL  line {error.line}: invalid recording")
+        return 1
+    if not take.steps:
+        print("FAIL  line 1: recording has no playback steps")
+        return 1
+    print("PASS  Valid replay, no suspected secrets or PII")
+    return 0
 
 
 async def http_check(url, snapshot=False):
@@ -69,8 +142,18 @@ async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", default="http://127.0.0.1:8000")
     parser.add_argument("--frontend", help="board URL; default: the backend's own / (one process)")
-    parser.add_argument("--recording", type=Path, default=ROOT / "data/replay/demo.jsonl")
+    parser.add_argument("--recording", type=Path, default=DEFAULT_REPLAY)
+    parser.add_argument(
+        "--check-replay",
+        nargs="?",
+        const=DEFAULT_REPLAY,
+        type=Path,
+        metavar="PATH",
+        help="check only the recording for integrity and privacy (default: data/replay/demo.jsonl)",
+    )
     args = parser.parse_args()
+    if args.check_replay is not None:
+        return check_replay(args.check_replay)
     backend = args.backend.rstrip("/")
     probes = {
         "Backend /api/snapshot": http_check(backend + "/api/snapshot", snapshot=True),

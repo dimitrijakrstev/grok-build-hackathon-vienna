@@ -11,9 +11,12 @@ import logging
 import math
 import os
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MethodType
 from typing import TextIO
 
 from pydantic import Field, StrictFloat, StrictInt, ValidationError, field_validator
@@ -33,13 +36,19 @@ from app.schemas import (
     Teammate,
     WsMessage,
 )
+from app.state import Conflict, Store
 from bridge.redact import is_secret_name, redact_args
 
 logger = logging.getLogger(__name__)
 
 
 class ReplayError(RuntimeError):
-    """Raised when a recording cannot be loaded; message names the file and line number."""
+    """Recording failure with a location safe to report separately from the input."""
+
+    def __init__(self, path: Path, reason: str, line: int | None = None) -> None:
+        self.line = line
+        location = f"{path}:{line}" if line else str(path)
+        super().__init__(f"{location}: {reason}")
 
 
 class RecordedStep(Model):
@@ -184,17 +193,22 @@ def load_recording(path: Path) -> Recording:
     try:
         raw_bytes = path.read_bytes()
     except OSError as exc:
-        raise ReplayError(f"{path}: {exc}") from exc
+        raise ReplayError(path, str(exc)) from exc
+    return parse_recording(path, raw_bytes)
+
+
+def parse_recording(path: Path, raw_bytes: bytes) -> Recording:
+    """Validate the same bytes the operator checked, even if a take rotates on disk."""
 
     raw_lines = raw_bytes.splitlines()
     if not raw_lines:
-        raise ReplayError(f"{path}:1: recording file is empty")
+        raise ReplayError(path, "recording file is empty", 1)
 
     try:
         header_obj = json.loads(raw_lines[0].decode("utf-8"))
         header = _Header.model_validate(header_obj)
     except (UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
-        raise ReplayError(f"{path}:1: invalid recording header: {exc}") from exc
+        raise ReplayError(path, "invalid recording header", 1) from exc
 
     snapshot = header.snapshot.model_copy(
         update={
@@ -216,27 +230,25 @@ def load_recording(path: Path) -> Recording:
             if line_no == last_line_no:
                 logger.warning("Dropping truncated final line %s:%d: %s", path, line_no, exc)
                 break
-            raise ReplayError(f"{path}:{line_no}: invalid JSON: {exc}") from exc
+            raise ReplayError(path, "invalid JSON", line_no) from exc
 
         try:
             step = RecordedStep.model_validate(step_obj)
         except ValidationError as exc:
-            raise ReplayError(f"{path}:{line_no}: invalid step: {exc}") from exc
+            raise ReplayError(path, "invalid step", line_no) from exc
 
         if prev_t is not None and step.t < prev_t:
-            raise ReplayError(
-                f"{path}:{line_no}: step timestamp t={step.t} goes backwards (previous {prev_t})"
-            )
+            raise ReplayError(path, f"step timestamp t={step.t} goes backwards (previous {prev_t})", line_no)
 
         msg_type = step.message.type
         if msg_type == "snapshot":
-            raise ReplayError(f"{path}:{line_no}: step of type 'snapshot' is not allowed")
+            raise ReplayError(path, "step of type 'snapshot' is not allowed", line_no)
 
         payload_model = _PAYLOAD_MODELS[msg_type]
         try:
             payload = payload_model.model_validate(step.message.data)
-        except ValidationError as exc:
-            raise ReplayError(f"{path}:{line_no}: invalid {msg_type!r} payload: {exc}") from exc
+        except (ValidationError, OverflowError) as exc:
+            raise ReplayError(path, f"invalid {msg_type!r} payload", line_no) from exc
 
         if isinstance(payload, Run):
             rewritten = _as_replay_run(payload)
@@ -257,6 +269,59 @@ def load_recording(path: Path) -> Recording:
     return Recording(snapshot=snapshot, events=list(events.values()), steps=steps)
 
 
+@dataclass
+class _Playback:
+    recording: Recording
+    task: asyncio.Task[None]
+    last_restart: float = -math.inf
+
+
+# main schedules play(recording, store.replay) just before the router starts.
+# Only the boot task for this particular server can claim its empty slot.
+_playbacks: dict[Store, _Playback | None] = {}
+
+
+@asynccontextmanager
+async def playback_session(store: Store) -> AsyncIterator[None]:
+    if store.mode != "replay":
+        yield
+        return
+
+    _playbacks[store] = None
+    try:
+        await asyncio.sleep(0)  # Let the scheduled boot task register before serving requests.
+        if _playbacks[store] is None:
+            raise RuntimeError("Replay Mode started without a playback task")
+        yield
+    finally:
+        playback = _playbacks.pop(store)
+        if playback is not None:
+            playback.task.cancel()
+            await asyncio.gather(playback.task, return_exceptions=True)
+
+
+def restart(store: Store, broadcast: Callable[[WsMessage], None]) -> Snapshot:
+    playback = _playbacks.get(store)
+    if playback is None:
+        raise Conflict("Cannot restart playback in live mode. Start the server in Replay Mode.")
+
+    recording = playback.recording
+    # A double click must not broadcast the same zero-time steps twice.
+    now = time.monotonic()
+    if now - playback.last_restart < 0.35:
+        return recording.snapshot
+
+    # No await: a second request can only see the replacement task, even before it runs.
+    playback.task.cancel()
+    store._events.clear()  # start_replay adds header events without removing later ones.
+    store.start_replay(recording.snapshot, recording.events)
+    snapshot = store.snapshot()
+    broadcast(WsMessage(type="snapshot", data=snapshot.model_dump(mode="json")))
+    playback.task = asyncio.create_task(play(recording, store.replay))
+    playback.last_restart = now
+    return snapshot
+
+
 async def play(
     recording: Recording,
     publish: Callable[[WsMessage], None],
@@ -268,6 +333,15 @@ async def play(
     """Publish recorded steps at original offsets divided by speed, without drift accumulation."""
     if isinstance(speed, bool) or not math.isfinite(speed) or speed <= 0:
         raise ValueError(f"speed must be a finite number > 0, got {speed!r}")
+
+    if isinstance(publish, MethodType) and isinstance(publish.__self__, Store):
+        store = publish.__self__
+        if store not in _playbacks:
+            await asyncio.sleep(0)  # Eager task factories can run before the router starts.
+        if store in _playbacks and _playbacks[store] is None:
+            task = asyncio.current_task()
+            assert task is not None
+            _playbacks[store] = _Playback(recording, task)
 
     start = clock()
     for step in recording.steps:
