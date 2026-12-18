@@ -4,6 +4,7 @@ and an httpx.MockTransport server. Nothing here reads the developer's real logs.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import shutil
@@ -13,9 +14,13 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
-from app.schemas import EventKind, Harness, Run, RunEvent, RunMode, RunStatus
+from app.main import Settings, create_app
+from app.routes.jobs import Collaborators
+from app.schemas import EventKind, Harness, Proposal, Run, RunEvent, RunMode, RunStatus, Snapshot
 from bridge import backfill
+from bridge import client as bridge_client
 from bridge.backfill import RepoScope, Session, collect, parse_since, post_sessions, read_lines
 
 FIXTURES = Path(__file__).parent / "fixtures" / "bridge"
@@ -502,6 +507,82 @@ async def test_reposting_is_idempotent(repos: dict[str, Path], tmp_path: Path) -
         == 0
     )
     assert sorted(server.runs) == [f"cc-{CC_SESSION}", f"codex-{CODEX_SESSION}"]
+
+
+def test_two_logs_of_one_session_become_one_run(repos: dict[str, Path], tmp_path: Path) -> None:
+    """E.g. a `.jsonl` next to its `.jsonl.zst`: same session id, so the same run id."""
+    claude = tmp_path / "claude"
+    write_claude(claude, repos["main"])
+    longer = write_claude(
+        claude,
+        repos["sub"],  # another project folder, same session file name
+        extra=[{"type": "user", "sessionId": CC_SESSION, "message": {"role": "user", "content": "one more"}}],
+    )
+    found = collect(files_in(claude), since=SINCE, scope=RepoScope.discover(repos["main"]), teammate="dime")
+
+    [session] = found.sessions
+    assert session.path == longer, "the longer log wins"
+    assert found.skipped["second log of the same session"] == 1
+
+
+def test_backfill_twice_against_the_real_server_adds_nothing_the_second_time(
+    repos: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FACTORY_SERVER_URL", raising=False)
+    monkeypatch.setattr(bridge_client, "_env_file", lambda: None)
+    claude, codex_dir = tmp_path / "claude", tmp_path / "codex"
+    write_claude(claude, repos["main"])
+    write_claude(claude, repos["sub"])  # the same session again
+    write_codex(codex_dir, repos["wt"])
+
+    def no_pr(proposal: Proposal) -> Proposal:
+        raise AssertionError("no PR in this test")
+
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        repo=tmp_path,
+        settle_s=0.02,
+        collaborators=Collaborators(open_pr=no_pr, merge_pr=no_pr),
+    )
+    targets: set[str] = set()
+    with TestClient(create_app(settings)) as board:
+
+        def forward(request: httpx.Request) -> httpx.Response:
+            targets.add(f"{request.url.scheme}://{request.url.host}:{request.url.port}")
+            answer = board.request(
+                request.method,
+                request.url.path,
+                content=request.content,
+                headers={"content-type": "application/json"},
+            )
+            return httpx.Response(answer.status_code, content=answer.content, headers=answer.headers)
+
+        async def import_once() -> tuple[int, list[Session]]:
+            scope = RepoScope.discover(repos["main"])
+            found = collect(files_in(claude, codex_dir), since=SINCE, scope=scope, teammate="dime")
+            async with httpx.AsyncClient(transport=httpx.MockTransport(forward)) as http:
+                return await post_sessions(found.sessions, client=http), found.sessions
+
+        def state() -> Snapshot:
+            return Snapshot.model_validate(board.get("/api/snapshot").json())
+
+        before = state()
+        accepted, sessions = asyncio.run(import_once())
+        first = state()
+        again, _ = asyncio.run(import_once())
+        second = state()
+
+        ids = [f"cc-{CC_SESSION}", f"codex-{CODEX_SESSION}"]
+        assert accepted == sum(len(s.events) for s in sessions) > 0
+        assert again == 0, "the second import adds no events"
+        assert sorted(run.id for run in first.runs if run.id in ids) == ids
+        assert len(first.runs) == len(before.runs) + 2
+        assert second.runs == first.runs, "no new or changed runs"
+        assert second.tasks == first.tasks == before.tasks, "imports never create cards"
+        for session in sessions:
+            stored = board.get(f"/api/runs/{session.run.id}/events").json()
+            assert [e["seq"] for e in stored] == list(range(len(session.events)))
+    assert targets == {"http://127.0.0.1:8000"}, "FACTORY_SERVER_URL unset: the IPv4 default"
 
 
 # --- CLI --------------------------------------------------------------------------------------

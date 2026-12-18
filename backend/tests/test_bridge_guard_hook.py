@@ -173,3 +173,138 @@ def test_never_breaks_the_agent_on_bad_input(tmp_path, guardrails, stdin):
         stdin = _hook_input("Bash", {"command": "git commit --no-verify"}, tmp_path)
     result = _run_hook(stdin, cwd=tmp_path, env={"FACTORY_GUARDRAILS": str(rules)})
     assert result.returncode == 0
+
+
+# --- the "prevented" beat: rules the optimizer writes, and the repo's own rules ---
+
+DEMO_RULES = r"""
+rules:
+  - id: no-env-read
+    tool: Read|Grep|Bash
+    pattern: '(^|[\s/])\.env($|\s)'
+    message: >
+      Never read .env.
+      Ask a human for the value you need.
+  - id: no-rm-rf
+    tool: Bash
+    pattern: 'rm\s+-(rf|fr)\b'
+    message: Recursive force deletes are not allowed.
+"""
+
+
+@pytest.fixture
+def demo(tmp_path):
+    rules = tmp_path / "guardrails.yaml"
+    rules.write_text(DEMO_RULES)
+    log = tmp_path / "guard.log"
+    return tmp_path, log, {"FACTORY_GUARDRAILS": str(rules), "FACTORY_GUARD_LOG": str(log)}
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input", "rule_id"),
+    [
+        ("Read", {"file_path": "/repo/.env"}, "no-env-read"),
+        ("Bash", {"command": "cat .env"}, "no-env-read"),
+        ("Grep", {"pattern": "XAI_API_KEY", "path": "/repo/.env"}, "no-env-read"),
+        ("Bash", {"command": "rm -rf /tmp/build"}, "no-rm-rf"),
+        ("Bash", {"command": "cd x && rm -fr node_modules"}, "no-rm-rf"),
+    ],
+)
+def test_demo_guardrails_block_with_a_one_line_reason(demo, tool_name, tool_input, rule_id):
+    tmp_path, log, env = demo
+    result = _run_hook(_hook_input(tool_name, tool_input, tmp_path), cwd=tmp_path, env=env)
+
+    assert result.returncode == 2
+    [line] = result.stderr.strip().splitlines()
+    assert line.startswith(f"Blocked by factory guardrail {rule_id}: ")
+    [entry] = [json.loads(raw) for raw in log.read_text().splitlines()]
+    assert (entry["rule_id"], entry["tool"], entry["tool_input"]) == (rule_id, tool_name, tool_input)
+    assert "\n" not in entry["message"]
+    if rule_id == "no-env-read":
+        assert entry["message"] == "Never read .env. Ask a human for the value you need."
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input"),
+    [
+        ("Read", {"file_path": "/repo/.env.example"}),
+        ("Bash", {"command": "cat .env.example"}),
+        ("Edit", {"file_path": "/repo/.env", "old_string": "a", "new_string": "b"}),  # not a listed tool
+        ("Bash", {"command": "rm build.log"}),
+        ("Bash", {"command": "rm -r build"}),
+    ],
+)
+def test_demo_guardrails_let_ordinary_calls_through(demo, tool_name, tool_input):
+    tmp_path, log, env = demo
+    result = _run_hook(_hook_input(tool_name, tool_input, tmp_path), cwd=tmp_path, env=env)
+    assert result.returncode == 0, result.stderr
+    assert not log.exists()
+
+
+@pytest.mark.parametrize(
+    ("tool", "blocks_bash"),
+    [
+        ("Bash", True),
+        ("bash", True),
+        ("Read|Grep|Bash", True),
+        ("'Read, Bash'", True),
+        ("[Read, Bash]", True),
+        ("'*'", True),
+        ("'.*'", True),
+        ("Read|Grep", False),
+        ("BashOutput", False),
+    ],
+)
+def test_the_tool_field_reads_like_a_claude_code_matcher(tmp_path, tool, blocks_bash):
+    rules = tmp_path / "guardrails.yaml"
+    rules.write_text(f"rules:\n  - {{id: r, tool: {tool}, pattern: 'rm -rf', message: No.}}\n")
+    result = _run_hook(
+        _hook_input("Bash", {"command": "rm -rf /"}, tmp_path),
+        cwd=tmp_path,
+        env={"FACTORY_GUARDRAILS": str(rules)},
+    )
+    assert result.returncode == (2 if blocks_bash else 0)
+
+
+def test_the_repos_own_guardrails_load_and_block():
+    """The rules file the demo really uses: it must parse and block what it says it blocks."""
+    shipped = Path(__file__).resolve().parents[2] / "factory" / "guardrails.yaml"
+    env = {"FACTORY_GUARDRAILS": str(shipped)}
+    cwd = shipped.parent
+    blocked = _run_hook(
+        _hook_input("Bash", {"command": "git commit --no-verify -m x"}, cwd), cwd=cwd, env=env
+    )
+    assert blocked.returncode == 2
+    assert blocked.stderr.startswith("Blocked by factory guardrail no-verify-bypass: ")
+    allowed = _run_hook(_hook_input("Bash", {"command": "git commit -m x"}, cwd), cwd=cwd, env=env)
+    assert allowed.returncode == 0
+
+
+def test_parallel_blocks_each_log_one_whole_line(demo):
+    """Claude Code runs the hooks of parallel tool calls at the same time."""
+    tmp_path, log, env = demo
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("FACTORY_")}
+    clean.pop("PYTHONPATH", None)
+    big = "x" * 200_000
+    procs = [
+        subprocess.Popen(
+            [sys.executable, str(HOOK)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            cwd=tmp_path,
+            env={**clean, **env},
+            text=True,
+        )
+        for _ in range(8)
+    ]
+    for i, proc in enumerate(procs):
+        assert proc.stdin is not None
+        proc.stdin.write(_hook_input("Bash", {"command": f"rm -rf /{i} # {big}"}, tmp_path))
+        proc.stdin.close()
+    assert [proc.wait(timeout=30) for proc in procs] == [2] * 8
+
+    entries = [json.loads(raw) for raw in log.read_text().splitlines()]
+    assert sorted(entry["tool_input"]["command"][:10] for entry in entries) == sorted(
+        f"rm -rf /{i} " for i in range(8)
+    )

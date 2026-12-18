@@ -5,8 +5,9 @@ The bridge (`bridge.run`) registers it through a temporary `--settings` file:
 `{"session_id", "cwd", "hook_event_name": "PreToolUse", "tool_name", "tool_input": {...}}`.
 
 Rules come from the YAML file named by `FACTORY_GUARDRAILS`, else `<cwd>/factory/guardrails.yaml`:
-a top-level `rules:` list (or a bare list) of `{id, tool, pattern, message}`. `tool` is the exact
-tool name (`*` or missing: any tool); `pattern` is a Python regex searched in every string value
+a top-level `rules:` list (or a bare list) of `{id, tool, pattern, message}`. `tool` names the
+tool like a Claude Code hook matcher: `Bash`, `Read|Grep|Bash`, `Read, Bash` or a YAML list, in
+any case (`*` or missing: any tool). `pattern` is a Python regex searched in every string value
 of `tool_input` and in its JSON dump. The file is read on every call, so a merged guardrail fix
 applies to agents that are already running.
 
@@ -68,12 +69,21 @@ def load_rules(path: Path) -> list[dict[str, Any]]:
     return [rule for rule in data if isinstance(rule, dict)]
 
 
+def tool_matches(tool: Any, tool_name: str) -> bool:
+    """Whether a rule's `tool` covers `tool_name`. Rules are written by people and by Grok, so
+    `Read|Bash`, `read, bash` and `[Read, Bash]` all name the same two tools."""
+    if tool is None:
+        return True
+    names = tool if isinstance(tool, list) else re.split(r"[|,]", str(tool))
+    wanted = {str(name).strip().casefold() for name in names} - {""}
+    return not wanted or bool(wanted & {"*", ".*", tool_name.casefold()})
+
+
 def find_match(rules: list[dict[str, Any]], tool_name: str, tool_input: Any) -> dict[str, Any] | None:
     """The first rule that matches this tool call, or None."""
     haystacks = [*_strings(tool_input), json.dumps(tool_input, ensure_ascii=False)]
     for rule in rules:
-        tool = rule.get("tool")
-        if tool not in (None, "*", tool_name):
+        if not tool_matches(rule.get("tool"), tool_name):
             continue
         pattern = rule.get("pattern")
         if not isinstance(pattern, str) or not pattern:
@@ -99,9 +109,14 @@ def _log_block(rule_id: str, message: str, tool_name: str, tool_input: Any) -> N
         "tool_input": tool_input,
         "ts": datetime.now(UTC).isoformat(),
     }
+    line = (json.dumps(entry, ensure_ascii=False) + "\n").encode()
     try:
-        with open(path, "a", encoding="utf-8") as log:
-            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        # One append-mode write per entry: parallel tool calls run their hooks at the same time.
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, line)
+        finally:
+            os.close(fd)
     except OSError as error:
         _warn(f"could not write the guard log: {error}")
 
@@ -123,8 +138,9 @@ def main(stdin: str) -> int:
     rule = find_match(load_rules(path), tool_name, tool_input)
     if rule is None:
         return 0
-    rule_id = str(rule.get("id") or "unnamed")
-    message = str(rule.get("message") or "This tool call is not allowed.")
+    rule_id = " ".join(str(rule.get("id") or "").split()) or "unnamed"
+    # One line: the board shows it on the "prevented" step and the agent reads it as the error.
+    message = " ".join(str(rule.get("message") or "").split()) or "This tool call is not allowed."
     print(f"Blocked by factory guardrail {rule_id}: {message}", file=sys.stderr)
     _log_block(rule_id, message, tool_name, tool_input)
     return BLOCK_EXIT_CODE
