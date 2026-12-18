@@ -68,7 +68,7 @@ async def respond(**request):
 def test_finished_run_reaches_a_reviewable_factory_branch(world, monkeypatch):
     monkeypatch.setattr(client, "_sdk", SimpleNamespace(responses=SimpleNamespace(create=respond)))
     monkeypatch.setattr(client, "_ledger", client.Ledger(world.root / "spend.json", 1))
-    monkeypatch.setattr(judge, "budget", judge.JudgeBudget())
+    monkeypatch.setattr(judge, "budget", judge.new_session_budget())
     modules = load_collaborators()
     if scorers.__file__:  # Until task 02 lands, only the judge namespace exists.
         assert modules.score_run is not None
