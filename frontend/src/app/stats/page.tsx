@@ -11,7 +11,7 @@ const STATUS_LABEL: Record<RunStatus, string> = {
   running: "Working now",
   needs_input: "Needs your decision",
   done: "Finished",
-  failed: "Stopped with an error",
+  failed: "Failed",
 };
 
 export default function StatsPage() {
@@ -47,7 +47,7 @@ export default function StatsPage() {
             <Tile label="Fixes applied" value={applied} hint={`of ${plural(snapshot.proposals.length, "fix", "fixes")} Grok suggested`} icon={CheckCircle2} good={applied > 0} />
           </div>
 
-          <div className="grid grid-cols-[20rem_minmax(0,1fr)] gap-3 max-lg:grid-cols-1">
+          <div className="grid grid-cols-[20rem_minmax(0,1fr)] gap-4 max-lg:grid-cols-1">
             <Panel title="Problem-free sessions" sub="Checked sessions that passed every check">
               <Gauge clean={scoredRuns - failedRuns.size} total={scoredRuns} />
             </Panel>
@@ -56,12 +56,12 @@ export default function StatsPage() {
             </Panel>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 max-lg:grid-cols-1">
+          <div className="grid grid-cols-2 gap-4 max-lg:grid-cols-1">
             <Panel title="When work starts" sub="Sessions by hour of the day, your local time">
               <HourChart runs={runs} />
             </Panel>
             <Panel title="Problems by check" sub="Problems found, out of all sessions checked">
-              <Bars rows={failuresByScorer(scores)} empty={scores.length === 0 && "Nothing checked yet"} color="var(--chart-3)" />
+              <Bars rows={failuresByScorer(scores)} empty={scores.length === 0 && "Nothing checked yet"} color="var(--chart-3)" max={1} />
             </Panel>
             <Panel title="AI tools used" sub="Sessions per tool">
               <Bars rows={countBy(runs, (r) => HARNESS[r.harness] ?? r.harness)} empty={runs.length === 0 && "No sessions yet"} />
@@ -82,7 +82,7 @@ export default function StatsPage() {
             )}
           </div>
           {!current && <p className="text-[15px] text-ink-3">Choose your name to see what you contributed.</p>}
-          <div className="grid grid-cols-4 gap-3 max-xl:grid-cols-2 max-sm:grid-cols-1">
+          <div className="grid grid-cols-4 gap-4 max-xl:grid-cols-2 max-sm:grid-cols-1">
             <Tile label="Questions answered" value={mine(answered)} icon={MessageCircle} />
             <Tile label="Private notes written" value={mine(notes)} icon={StickyNote} />
             <Tile label="Your sessions" value={mine(myRuns.length)} icon={ListTree} />
@@ -126,8 +126,10 @@ function failuresByScorer(scores: ScoreResult[]): Row[] {
   return (Object.keys(SCORERS) as ScorerName[])
     .map((name) => {
       const results = scores.filter((s) => s.scorer === name);
-      const value = results.filter((s) => !s.passed).length;
-      return { key: name, label: SCORERS[name].label, value, text: results.length ? `${value} of ${results.length}` : "Not checked" };
+      const failed = results.filter((s) => !s.passed).length;
+      // The bar is the share that failed, so a full bar means every checked session did.
+      const value = results.length ? failed / results.length : 0;
+      return { key: name, label: SCORERS[name].label, value, text: results.length ? `${failed} of ${results.length}` : "Not checked" };
     })
     .sort((a, b) => b.value - a.value);
 }
@@ -193,9 +195,9 @@ function Gauge({ clean, total }: { clean: number; total: number }) {
 }
 
 /** Horizontal bars. Every row carries its label and value as text. */
-function Bars({ rows, empty, color = "var(--chart-1)" }: { rows: Row[]; empty?: string | false; color?: string }) {
+function Bars({ rows, empty, color = "var(--chart-1)", max: fullBar }: { rows: Row[]; empty?: string | false; color?: string; max?: number }) {
   if (empty) return <NoData>{empty}</NoData>;
-  const max = Math.max(0, ...rows.map((r) => r.value));
+  const max = fullBar ?? Math.max(0, ...rows.map((r) => r.value));
   return (
     <ul className="grid grid-cols-[minmax(0,10rem)_minmax(3rem,1fr)_auto] gap-x-4 gap-y-3 text-base">
       {rows.map((r) => (

@@ -72,7 +72,7 @@ export function TaskCard({
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <ModeBadge run={run} />
           <HarnessBadge harness={run.harness} />
-          {run.status === "failed" && <span className="badge badge-red">Stopped with an error</span>}
+          {run.status === "failed" && <span className="badge badge-red">Failed</span>}
         </div>
       )}
       {prevented && (
@@ -171,7 +171,7 @@ function QuestionPrompt({ prompt, bare }: { prompt: string; bare?: boolean }) {
       }`}
     >
       <MessageCircleQuestion size={17} className="mt-0.5 shrink-0 text-amber" />
-      <span className="line-clamp-2">{prompt}</span>
+      <span className="line-clamp-5 min-w-0 break-words">{prompt}</span>
     </div>
   );
 }
