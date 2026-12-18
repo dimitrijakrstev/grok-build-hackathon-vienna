@@ -6,11 +6,12 @@ from datetime import UTC, datetime
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from app.grok import client
 from app.grok.client import GrokResult, ToolCall
-from app.optimizer import run_optimizer
-from app.optimizer.agent import clean_content, validate_factory_file
+from app.optimizer import OptimizerFailed, run_optimizer
+from app.optimizer.agent import ProposeChange, clean_content, validate_factory_file
 from app.schemas import EventKind, Harness, Run, RunEvent, RunMode, RunStatus
 from app.scorers import judge
 from app.scorers.judge import loads_json
@@ -74,6 +75,13 @@ def test_loads_json_takes_the_first_value_when_prose_follows():
     assert loads_json('{"a": 1} and then {"b": 2}') == {"a": 1}
 
 
+def test_a_bracket_reference_in_the_prose_is_not_taken_for_the_answer():
+    refs = " ".join(f"[e{i}]" for i in range(12)) + " [1]"
+    assert loads_json(f"Scored against rule [1], see {refs}: {json.dumps(REPLY)}") == REPLY
+    results = judge.parse_judgement(f"Rule [1]: {json.dumps(REPLY)}", JUDGE_RUN, JUDGE_EVENTS, 0)
+    assert not {r.scorer: r for r in results}["unearned_done"].passed
+
+
 def test_clean_content_strips_a_wrapping_fence_and_normalises_line_endings():
     assert clean_content("```yaml\r\nrules:\r\n  - id: x\r\n```") == "rules:\n  - id: x\n"
     assert clean_content("rules: []\n\n\n") == "rules: []\n"
@@ -81,20 +89,45 @@ def test_clean_content_strips_a_wrapping_fence_and_normalises_line_endings():
     assert clean_content(body) == body  # an inner fence is part of the file
 
 
-def _with_pattern(pattern):
+def _with_rule(**fields):
     current = yaml.safe_load(guardrails_with_new_rule())
-    current["rules"][-1]["pattern"] = pattern
+    current["rules"][-1].update(fields)
     return yaml.safe_dump(current, sort_keys=False)
 
 
-@pytest.mark.parametrize("pattern", [".*", "s", r"\w+", "^"])
+# `\{`, `"` and `command` match only the JSON form of the input, which the bridge also checks.
+@pytest.mark.parametrize("pattern", [".*", "s", r"\w+", "^", r"\{", '"', "command"])
 def test_a_guardrail_that_would_block_ordinary_tool_calls_is_refused(pattern):
     with pytest.raises(ValueError, match="too broad"):
-        validate_factory_file("guardrail", "factory/guardrails.yaml", _with_pattern(pattern))
+        validate_factory_file("guardrail", "factory/guardrails.yaml", _with_rule(pattern=pattern))
+
+
+def test_a_tool_scoped_rule_is_only_checked_against_that_tool():
+    # README.md is an ordinary Read input, but this rule only covers Write.
+    validate_factory_file("guardrail", "factory/guardrails.yaml", _with_rule(tool="Write", pattern="README"))
+
+
+def test_a_broad_rule_already_in_the_file_does_not_block_later_proposals():
+    old = _with_rule(id="protect-docs", tool="*", pattern=r"\.md")  # blocks Read README.md, but is applied
+    new = yaml.safe_load(old)
+    new["rules"].append({"id": "no-rm-rf", "tool": "Bash", "pattern": r"rm\s+-rf\s+/", "message": "No."})
+    validate_factory_file("guardrail", "factory/guardrails.yaml", yaml.safe_dump(new, sort_keys=False), old)
 
 
 def test_the_real_guardrails_pass_the_breadth_check():
     validate_factory_file("guardrail", "factory/guardrails.yaml", guardrails_with_new_rule())
+
+
+@pytest.mark.parametrize("field", ["title", "problem", "solution"])
+def test_a_whitespace_only_title_problem_or_solution_is_refused(field):
+    args = propose(guardrails_with_new_rule()) | {field: "  \n\t"}
+    with pytest.raises(ValidationError):
+        ProposeChange.model_validate(args)
+
+
+def test_title_problem_and_solution_are_squashed_to_one_line():
+    args = ProposeChange.model_validate(propose(guardrails_with_new_rule()) | {"title": "  Block\n .env  "})
+    assert args.title == "Block .env"
 
 
 def raw_turns(*turns):
@@ -129,13 +162,13 @@ NEW_RULE_YAML = (
 )
 
 
-async def test_fenced_arguments_and_content_still_make_a_diff_that_only_adds_the_rule(monkeypatch, factory):  # noqa: F811
+async def test_fenced_crlf_content_still_makes_a_diff_that_only_adds_the_rule(monkeypatch, factory):  # noqa: F811
     current = (factory / "factory" / "guardrails.yaml").read_text(encoding="utf-8")
     new_file = current.rstrip("\n") + "\n" + NEW_RULE_YAML
     fenced_content = "```yaml\r\n" + new_file.replace("\n", "\r\n") + "```"
     fake = raw_turns(
-        [("list_failing_runs", '```json\n{"scorer": "secret_overreach"}\n```')],
-        [("propose_change", "Here you go:\n```json\n" + json.dumps(propose(fenced_content)) + "\n```")],
+        [("list_failing_runs", '{"scorer": "secret_overreach"}')],
+        [("propose_change", json.dumps(propose(fenced_content)))],
     )
     monkeypatch.setattr(client, "respond", fake)
 
@@ -148,3 +181,20 @@ async def test_fenced_arguments_and_content_still_make_a_diff_that_only_adds_the
     removed = [x for x in diff.splitlines() if x.startswith("-") and not x.startswith("---")]
     assert removed == []  # existing rules and comments stay as they were
     assert added == ["+" + x for x in NEW_RULE_YAML.splitlines()]
+
+
+@pytest.mark.parametrize(
+    "raw", ['{"scorer": "a"}{"scorer": "b"}', '```json\n{"scorer": "a"}\n```', '{"scorer": "a"']
+)
+async def test_tool_arguments_that_are_not_one_json_object_go_back_as_not_json(monkeypatch, factory, raw):  # noqa: F811
+    fake = raw_turns([("list_failing_runs", raw)])
+    sent = []
+
+    async def spy(model, input, tools=None, **kwargs):
+        sent.append(input)
+        return await fake(model, input, tools, **kwargs)
+
+    monkeypatch.setattr(client, "respond", spy)
+    with pytest.raises(OptimizerFailed):
+        await run_optimizer(RUNS, EVENTS, SCORES, factory / "factory")
+    assert "arguments are not JSON" in sent[1][0]["output"]

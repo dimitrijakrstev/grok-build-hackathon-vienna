@@ -154,7 +154,29 @@ def _score_id(run_id: str, scorer: str) -> str:
 
 # Greedy, to the last closing fence: a JSON string inside may itself hold a ``` fence.
 _FENCE = re.compile(r"```[\w-]*[ \t]*\r?\n(.*)\r?\n[ \t]*```", re.DOTALL)
-_MAX_STARTS = 8
+_DECODER = json.JSONDecoder()
+
+
+def _next_open(text: str, pos: int) -> int:
+    return min((i for i in (text.find("{", pos), text.find("[", pos)) if i != -1), default=-1)
+
+
+def _longest_value(text: str) -> Any:
+    """The JSON object or array in prose that spans the most characters, so a short
+    reference like "[1]" before the real answer is not taken for it."""
+    best, best_len, pos = None, 0, 0
+    while (start := _next_open(text, pos)) != -1:
+        try:
+            value, end = _DECODER.raw_decode(text, start)
+        except json.JSONDecodeError:
+            pos = start + 1
+            continue
+        if end - start > best_len:
+            best, best_len = value, end - start
+        pos = end  # values nested inside this one are never longer
+    if best_len == 0:
+        raise json.JSONDecodeError("no JSON value in the model output", text, 0)
+    return best
 
 
 def loads_json(text: str) -> Any:
@@ -166,18 +188,15 @@ def loads_json(text: str) -> Any:
     """
     text = text.strip().lstrip("\ufeff")
     fenced = _FENCE.search(text)
-    for candidate in ([fenced.group(1).strip()] if fenced else []) + [text]:
+    if fenced:
         try:
-            return json.loads(candidate)
+            return json.loads(fenced.group(1))
         except json.JSONDecodeError:
             pass
-        starts = [i for i, ch in enumerate(candidate) if ch in "{["][:_MAX_STARTS]
-        for start in starts:
-            try:
-                return json.JSONDecoder().raw_decode(candidate, start)[0]
-            except json.JSONDecodeError:
-                continue
-    raise json.JSONDecodeError("no JSON value in the model output", text, 0)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return _longest_value(text)
 
 
 def parse_judgement(text: str, run: Run, events: list[RunEvent], cost_usd: float) -> list[ScoreResult]:

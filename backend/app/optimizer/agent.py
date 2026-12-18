@@ -16,13 +16,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.grok import client
 from app.grok.transcript import render_run
 from app.optimizer.cluster import pick_cluster
 from app.schemas import Cluster, Proposal, Run, RunEvent, ScoreResult
-from app.scorers.judge import loads_json
+from bridge.guard_hook import find_match
 
 MODEL: client.GrokModel = "grok-4.7"
 MAX_TURNS = 8
@@ -60,6 +60,12 @@ class ProposeChange(_Args):
     title: str = Field(min_length=1, max_length=120)
     problem: str = Field(min_length=1)
     solution: str = Field(min_length=1)
+
+    @field_validator("title", "problem", "solution", mode="before")
+    @classmethod
+    def _squash_whitespace(cls, value: object) -> object:
+        # before the length checks, so a whitespace-only value is refused, not kept as ""
+        return " ".join(value.split()) if isinstance(value, str) else value
 
 
 def _tool(name: str, description: str, model: type[BaseModel]) -> dict[str, Any]:
@@ -182,9 +188,9 @@ class _Context:
         return Proposal(
             id=uuid.uuid4().hex[:12],
             cluster_id=self.cluster.id,
-            title=" ".join(args.title.split()),
-            problem=args.problem.strip(),
-            solution=args.solution.strip(),
+            title=args.title,
+            problem=args.problem,
+            solution=args.solution,
             kind=args.kind,
             target_file=repo_path,
             unified_diff=diff,
@@ -194,8 +200,17 @@ class _Context:
 
 GUARDRAIL_KEYS = {"id", "tool", "pattern", "message"}
 _WHOLE_FENCE = re.compile(r"\s*```[\w.-]*[ \t]*\n(.*?)\n?```\s*", re.DOTALL)
-# Ordinary tool inputs a guardrail must not block, or every agent would stop working.
-BENIGN_INPUTS = ("", "ls", "git status", "uv run pytest -q", "pnpm build", "README.md")
+# Ordinary tool calls a new guardrail must not block, or every agent would stop working.
+# Checked with the bridge's own matcher, so the JSON form of the input counts too.
+BENIGN_CALLS: tuple[tuple[str, dict[str, str]], ...] = (
+    ("Bash", {"command": "ls"}),
+    ("Bash", {"command": "git status"}),
+    ("Bash", {"command": "uv run pytest -q"}),
+    ("Bash", {"command": "pnpm build"}),
+    ("Read", {"file_path": "README.md"}),
+    ("Grep", {"pattern": "TODO", "path": "src"}),
+    ("Edit", {"file_path": "src/app.py", "old_string": "x = 1", "new_string": "x = 2"}),
+)
 
 
 def clean_content(text: str) -> str:
@@ -238,21 +253,22 @@ def validate_factory_file(kind: str, repo_path: str, content: str, old: str | No
                     f"rule #{i + 1} must be a mapping of exactly non-empty strings {sorted(GUARDRAIL_KEYS)}"
                 )
             try:
-                compiled = re.compile(rule["pattern"])
+                re.compile(rule["pattern"])
             except re.error as exc:
                 raise ValueError(f"rule {rule['id']!r} pattern is not a valid regex: {exc}") from exc
-            blocked = [s for s in BENIGN_INPUTS if compiled.search(s)]
-            if blocked:
-                raise ValueError(
-                    f"rule {rule['id']!r} pattern is too broad: it blocks the ordinary input {blocked[0]!r}"
-                )
         ids = [rule["id"] for rule in rules]
         if len(set(ids)) != len(ids):
             raise ValueError("every rule needs a unique id")
-        if old is not None:
-            dropped = [r.get("id") for r in _guardrail_rules(old) if r not in rules]
-            if dropped:
-                raise ValueError(f"keep every existing rule unchanged; changed or removed: {dropped}")
+        old_rules = _guardrail_rules(old) if old is not None else []
+        dropped = [r.get("id") for r in old_rules if r not in rules]
+        if dropped:
+            raise ValueError(f"keep every existing rule unchanged; changed or removed: {dropped}")
+        for rule in (r for r in rules if r not in old_rules):  # rules already applied stay as they are
+            for tool, tool_input in BENIGN_CALLS:
+                if find_match([rule], tool, tool_input):
+                    raise ValueError(
+                        f"rule {rule['id']!r} is too broad: it blocks the ordinary {tool} call {tool_input}"
+                    )
     elif kind == "agent_md":
         if not re.fullmatch(r"agents/[a-z0-9_-]+/agent\.md", name):
             raise ValueError("an agent_md change must target factory/agents/<role>/agent.md")
@@ -360,7 +376,7 @@ async def run_optimizer(
 
 def _run_tool(ctx: _Context, name: str, raw_args: str) -> str | Proposal:
     try:
-        data = loads_json(raw_args or "{}")
+        data = json.loads(raw_args or "{}")
     except json.JSONDecodeError as exc:
         raise ValueError(f"arguments are not JSON: {exc}") from exc
     if name == "list_failing_runs":

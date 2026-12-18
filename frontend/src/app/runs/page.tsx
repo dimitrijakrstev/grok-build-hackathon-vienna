@@ -24,9 +24,11 @@ export default function RunsPage() {
   const { snapshot, events, me, setPickerOpen } = useFactory();
   const now = useNow();
   const [filter, setFilter] = useState<Filter>("All");
-  const [teammate, setTeammate] = useState<string>("");
+  const [picked, setTeammate] = useState<string>("");
   if (!snapshot) return null;
 
+  // A teammate who left the snapshot (server restart, replay) no longer filters the list.
+  const teammate = snapshot.teammates.some((t) => t.id === picked) ? picked : "";
   const match: Record<Filter, (r: Run) => boolean> = {
     All: () => true,
     Running: (r) => r.status === "running",
