@@ -14,11 +14,16 @@ const FILTERS = ["All", "Running", "Needs input", "Done", "Failed", "Mine"] as c
 type Filter = (typeof FILTERS)[number];
 
 const STATUS_DOT: Record<Run["status"], string> = {
-  running: "bg-ink dot-live",
+  running: "bg-ink-2 dot-live",
   needs_input: "bg-amber",
   done: "bg-green",
   failed: "bg-red",
 };
+
+/* One set of tracks for the header and every row, so labels sit over their values.
+   Mode fits two badges and wraps the third; from 2xl all three fit on one line. */
+const RUN_COLS =
+  "grid grid-cols-[0.75rem_minmax(0,1fr)_15.5rem_4rem_3rem_4rem_2.5rem_6rem] items-center gap-x-4 px-7 2xl:grid-cols-[0.75rem_minmax(0,1fr)_24rem_4rem_3rem_4rem_2.5rem_6rem] max-xl:grid-cols-[0.75rem_minmax(0,1fr)_4rem_3rem_4rem_2.5rem_6rem]";
 
 export default function RunsPage() {
   const { snapshot, events, me, setPickerOpen } = useFactory();
@@ -91,35 +96,53 @@ export default function RunsPage() {
           icon={<ListTree size={28} />}
         />
       ) : (
-        <ul className="divide-y divide-line">
-          {runs.map((r) => {
-            const owner = snapshot.teammates.find((t) => t.id === r.teammate_id);
-            const scores = snapshot.scores.filter((s) => s.run_id === r.id);
-            const notes = snapshot.notes.filter((n) => n.anchor.run_id === r.id);
-            const prevented = (events[r.id] ?? []).some((e) => e.kind === "blocked");
-            return (
-              <li key={r.id}>
-                <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className="flex items-center gap-4 px-7 py-4 transition-colors hover:bg-hover">
-                  <span className={`size-3 shrink-0 rounded-full ${STATUS_DOT[r.status]}`} title={r.status.replace("_", " ")} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-base font-semibold">{r.title}</p>
-                    <p className="truncate text-[15px] text-ink-3">{r.summary ?? "Summary coming from Grok…"}</p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5 max-xl:hidden">
-                    <ModeBadge run={r} />
-                    <HarnessBadge harness={r.harness} />
-                    {prevented && <PreventedBadge />}
-                  </div>
-                  <NoteCount notes={notes} />
-                  <ScoreRing scores={scores} />
-                  <span className="w-16 shrink-0 text-right text-[15px] text-ink-3 tabular-nums">{usd(r.cost_usd)}</span>
-                  <Avatar teammate={owner} size={32} />
-                  <span className="w-24 shrink-0 text-right text-[15px] text-ink-3">{ago(r.started_at, now)}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <div className={`${RUN_COLS} border-b border-line bg-canvas py-2 text-[15px] font-medium text-ink-3`}>
+            <span aria-hidden />
+            <span>Session</span>
+            <span className="max-xl:hidden">Mode</span>
+            <span className="text-center">Notes</span>
+            <span className="text-center">Score</span>
+            <span className="text-right">Cost</span>
+            <span className="text-center">Who</span>
+            <span className="text-right">Started</span>
+          </div>
+          <ul className="divide-y divide-line">
+            {runs.map((r) => {
+              const owner = snapshot.teammates.find((t) => t.id === r.teammate_id);
+              const scores = snapshot.scores.filter((s) => s.run_id === r.id);
+              const notes = snapshot.notes.filter((n) => n.anchor.run_id === r.id);
+              const prevented = (events[r.id] ?? []).some((e) => e.kind === "blocked");
+              return (
+                <li key={r.id}>
+                  <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className={`${RUN_COLS} py-4 transition-colors hover:bg-hover`}>
+                    <span className={`size-3 rounded-full ${STATUS_DOT[r.status]}`} title={r.status.replace("_", " ")} />
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-semibold">{r.title}</p>
+                      <p className="truncate text-[15px] text-ink-3">{r.summary ?? "Summary coming from Grok…"}</p>
+                    </div>
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-xl:hidden">
+                      <ModeBadge run={r} />
+                      <HarnessBadge harness={r.harness} />
+                      {prevented && <PreventedBadge />}
+                    </div>
+                    <span className="flex justify-center">
+                      <NoteCount notes={notes} />
+                    </span>
+                    <span className="flex justify-center">
+                      <ScoreRing scores={scores} />
+                    </span>
+                    <span className="text-right text-[15px] text-ink-3 tabular-nums">{usd(r.cost_usd)}</span>
+                    <span className="flex justify-center">
+                      <Avatar teammate={owner} size={32} />
+                    </span>
+                    <span className="text-right text-[15px] text-ink-3">{ago(r.started_at, now)}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </>
   );
