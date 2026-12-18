@@ -4,8 +4,9 @@
 - `POST {FACTORY_SERVER_URL}/api/runs/{id}/events`  `list[RunEvent]` -> `{"accepted": int}`
 - `WS   {FACTORY_SERVER_URL as ws}/ws/bridge/{id}`  server -> bridge `BridgeCommand` stream
 
-`FACTORY_SERVER_URL` (default `http://localhost:8000`) and `FACTORY_TEAMMATE` come from the
-environment, loaded from the repo's `.env` when present.
+`FACTORY_SERVER_URL` (default `http://127.0.0.1:8000`) and `FACTORY_TEAMMATE` come from the
+environment, loaded from the repo's `.env` when present. The default is IPv4 on purpose: on macOS
+`localhost` can resolve to `::1` first, where the server (bound to 0.0.0.0) isn't listening.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from app.schemas import BridgeCommand, Run, RunEvent
 
 log = logging.getLogger("bridge.client")
 
-DEFAULT_SERVER_URL = "http://localhost:8000"
+DEFAULT_SERVER_URL = "http://127.0.0.1:8000"
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 # Waits between HTTP attempts: len + 1 attempts in total. Tests set these to zero.
 RETRY_DELAYS: tuple[float, ...] = (0.5, 1.0, 2.0)
@@ -75,7 +76,7 @@ def _setting(name: str) -> str | None:
 
 
 def server_url() -> str:
-    """`FACTORY_SERVER_URL` without a trailing slash; `http://localhost:8000` when unset."""
+    """`FACTORY_SERVER_URL` without a trailing slash; `http://127.0.0.1:8000` when unset."""
     return (_setting("FACTORY_SERVER_URL") or DEFAULT_SERVER_URL).rstrip("/")
 
 

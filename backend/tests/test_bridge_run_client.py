@@ -45,8 +45,17 @@ def _event(seq: int) -> RunEvent:
 # --- settings ---
 
 
-def test_server_url_defaults_to_localhost():
-    assert client.server_url() == "http://localhost:8000"
+def test_server_url_defaults_to_ipv4_loopback():
+    # Not `localhost`: on macOS it can resolve to ::1, where the server (0.0.0.0) isn't listening.
+    assert client.server_url() == "http://127.0.0.1:8000"
+
+
+def test_an_empty_server_url_in_env_falls_back_to_the_default(monkeypatch, tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("FACTORY_SERVER_URL=\n")
+    monkeypatch.setattr(client, "_env_file", lambda: env)
+    monkeypatch.setenv("FACTORY_SERVER_URL", "  ")
+    assert client.server_url() == "http://127.0.0.1:8000"
 
 
 def test_server_url_strips_trailing_slash(monkeypatch):
@@ -105,7 +114,7 @@ async def test_post_run_sends_the_run_and_returns_the_servers_copy():
         saved = await client.post_run(_run(), client=http)
 
     assert seen[0].method == "POST"
-    assert str(seen[0].url) == "http://localhost:8000/api/runs"
+    assert str(seen[0].url) == "http://127.0.0.1:8000/api/runs"
     assert json.loads(seen[0].content)["id"] == "cc-abc"
     assert saved.task_id == "task-from-server"
 

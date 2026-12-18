@@ -830,12 +830,21 @@ class Bridge:
             if self.commands is not None:
                 pump = asyncio.create_task(self._pump_commands(self.commands))
             await self._loop()
+        except Exception as error:
+            self._drain_guard_log()  # before the error, so the run's last event stays the error
+            self._settle_question()  # first: the server ignores an error while a question is open
+            self._emit(EventKind.ERROR, text=self._error_text(f"the bridge crashed: {error!r}"))
+            raise
         finally:
             if pump is not None:
                 pump.cancel()
                 await asyncio.gather(pump, return_exceptions=True)
-            await self.driver.aclose()
+            try:
+                await self.driver.aclose()
+            except Exception as error:  # the board must still hear how the run ended
+                log.error("could not stop the agent cleanly: %r", error)
             self._drain_guard_log()
+            self._settle_question()
             self.sink.run(self._snapshot(final=True))
             await self.sink.close()
         return 1 if self.last_kind is EventKind.ERROR else 0
@@ -945,12 +954,15 @@ class Bridge:
         self.stop_reason = reason
         await self.driver.stop()
 
-    def _on_exit(self, exited: Exited) -> None:
-        self._drain_guard_log()
+    def _settle_question(self) -> None:
+        """Close an open question on the board: once the agent is gone, no answer can reach it."""
         if self.state is State.WAITING:
-            # Settles the question on the board: an answer could no longer reach anyone.
             self._emit(EventKind.FOLLOW_UP, text="(bridge) The session ended before this was answered.")
             self.state = State.IDLE
+
+    def _on_exit(self, exited: Exited) -> None:
+        self._drain_guard_log()
+        self._settle_question()
         if self.stop_reason is not None:
             if self.last_kind not in (EventKind.DONE, EventKind.ERROR):
                 self._emit(EventKind.DONE, text=self.stop_reason)
@@ -1032,7 +1044,9 @@ class Bridge:
             tool_input = entry.get("tool_input")
             args = tool_input if isinstance(tool_input, dict) else {"input": tool_input}
             # `tool` and `args` match the stopped tool call, so the scorers can pair the two.
-            message = f"{entry.get('rule_id')}: {entry.get('message')}"
+            rule_id = str(entry.get("rule_id") or "").strip() or "unnamed"
+            reason = str(entry.get("message") or "").strip() or "This tool call is not allowed."
+            message = f"{rule_id}: {reason}"
             self._emit(
                 EventKind.BLOCKED,
                 text=redact.redact_text(message),
@@ -1058,13 +1072,11 @@ class Bridge:
 
     def _snapshot(self, *, final: bool = False) -> Run:
         """The run with current totals. Mid-run it says `running`: the server keeps the status it
-        derived from our events. The final one carries the status our last event implies."""
+        derived from our events. The final one says `failed` after an error, else `done`, never
+        `needs_input`: no answer can reach an agent that is gone."""
         status = RunStatus.RUNNING
         if final:
-            status = {
-                EventKind.ERROR: RunStatus.FAILED,
-                EventKind.QUESTION: RunStatus.NEEDS_INPUT,
-            }.get(self.last_kind, RunStatus.DONE)  # type: ignore[arg-type]
+            status = RunStatus.FAILED if self.last_kind is EventKind.ERROR else RunStatus.DONE
         return self.run_model.model_copy(
             update={
                 "status": status,
@@ -1197,21 +1209,31 @@ async def main_async(args: argparse.Namespace) -> int:
 
 
 def _install_signal_handlers(bridge: Bridge) -> None:
+    """Ctrl-C, SIGTERM and a closed terminal (SIGHUP) stop the agent the clean way, so the board
+    hears how the run ended instead of keeping its card on "needs input"."""
     loop = asyncio.get_running_loop()
     presses = 0
 
-    def on_signal() -> None:
+    def on_signal(reason: str) -> None:
         nonlocal presses
         presses += 1
         if presses == 1:
-            print("\nbridge: stopping the agent (Ctrl-C again to force)", file=sys.stderr)
-            bridge.request_stop("Stopped from the terminal (Ctrl-C).")
+            bridge.request_stop(reason)
+            with contextlib.suppress(OSError):  # a closed terminal can't show it
+                print("\nbridge: stopping the agent (Ctrl-C again to force)", file=sys.stderr)
         else:
             bridge.inbox.put_nowait(Exited(None))  # give up waiting; Bridge.run still kills the agent
 
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        with contextlib.suppress(NotImplementedError, RuntimeError):
-            loop.add_signal_handler(sig, on_signal)
+    reasons = {
+        signal.SIGINT: "Stopped from the terminal (Ctrl-C).",
+        signal.SIGTERM: "Stopped from the terminal (SIGTERM).",
+    }
+    hangup = getattr(signal, "SIGHUP", None)  # not on Windows
+    if hangup is not None and signal.getsignal(hangup) is not signal.SIG_IGN:  # under nohup, keep running
+        reasons[hangup] = "Stopped: the bridge's terminal was closed."
+    for sig, reason in reasons.items():
+        with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
+            loop.add_signal_handler(sig, on_signal, reason)
 
 
 def main(argv: list[str] | None = None) -> int:

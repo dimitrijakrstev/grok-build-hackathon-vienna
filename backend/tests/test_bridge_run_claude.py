@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import signal
 import sys
 import textwrap
 from collections.abc import AsyncIterator
@@ -18,8 +19,21 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
-from app.schemas import BridgeCommand, EventKind, Harness, Run, RunEvent, RunMode, RunStatus
+from app.main import Settings, create_app
+from app.routes.jobs import Collaborators
+from app.schemas import (
+    BridgeCommand,
+    EventKind,
+    Harness,
+    Run,
+    RunEvent,
+    RunMode,
+    RunStatus,
+    Snapshot,
+    TaskStatus,
+)
 from bridge import redact
 from bridge import run as bridge_run
 from bridge.parsers import Usage, event_id
@@ -46,11 +60,11 @@ FAKE_CLAUDE = textwrap.dedent(
     def say(text):
         emit({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
 
-    def run_hook(tool_input):
+    def run_hook(tool_input, tool_name="Bash"):
         settings = json.load(open(argv[argv.index("--settings") + 1]))
         command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         payload = {"session_id": "s1", "cwd": os.getcwd(), "hook_event_name": "PreToolUse",
-                   "tool_name": "Bash", "tool_input": tool_input}
+                   "tool_name": tool_name, "tool_input": tool_input}
         return subprocess.run(command, shell=True, input=json.dumps(payload), capture_output=True, text=True)
 
     turns = 0
@@ -66,7 +80,21 @@ FAKE_CLAUDE = textwrap.dedent(
         if "crash" in text:
             sys.stderr.write("Traceback: boom, key was " + os.environ["FAKE_KEY"] + "\n")
             sys.exit(3)
-        if "ask" in text:
+        if "vanish" in text or "leave" in text:  # asks, then dies or quits without waiting
+            say("I need a decision.")
+            result("I need a decision.\nQUESTION: Which database?\nOPTIONS: sqlite | postgres")
+            sys.exit(1 if "vanish" in text else 0)
+        if "dotenv" in text:
+            tool_input = {"file_path": os.path.join(os.getcwd(), ".env")}
+            emit({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "t2", "name": "Read", "input": tool_input}]}})
+            hook = run_hook(tool_input, "Read")
+            emit({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t2", "content": hook.stderr.strip(),
+                 "is_error": hook.returncode == 2}]}})
+            say("Blocked; I will ask instead.")
+            result("Blocked; I will ask instead.")
+        elif "ask" in text:
             say("I need a decision.")
             result("I need a decision.\nQUESTION: Which database?\nOPTIONS: sqlite | postgres")
         elif "block" in text:
@@ -223,6 +251,12 @@ def harness(tmp_path, monkeypatch):
     (repo / "factory" / "guardrails.yaml").write_text(
         "rules:\n"
         "  - {id: no-verify-bypass, tool: Bash, pattern: '--no-verify', message: Never skip git hooks.}\n"
+        "  - id: no-env-read\n"
+        "    tool: Read|Grep|Bash\n"
+        "    pattern: '(^|/)\\.env$'\n"
+        "    message: >\n"
+        "      Never read .env.\n"
+        "      Ask a human for the value you need.\n"
     )
 
     class Harness_:
@@ -237,7 +271,13 @@ def harness(tmp_path, monkeypatch):
             return [json.loads(line) for line in argv_out.read_text().splitlines()]
 
         def make(
-            self, prompt: str, *, idle_timeout: float = 0.3, commands=True, **run_fields
+            self,
+            prompt: str,
+            *,
+            idle_timeout: float = 0.3,
+            commands=True,
+            transport: httpx.AsyncBaseTransport | None = None,
+            **run_fields,
         ) -> bridge_run.Bridge:
             instructions = bridge_run.build_instructions(repo)
             driver = bridge_run.ClaudeDriver(
@@ -253,7 +293,7 @@ def harness(tmp_path, monkeypatch):
             run = bridge_run.new_run(
                 harness=Harness.CLAUDE_CODE, teammate_id="dime", prompt=prompt, cwd=repo, **run_fields
             )
-            http = httpx.AsyncClient(transport=httpx.MockTransport(self.server.handler))
+            http = httpx.AsyncClient(transport=transport or httpx.MockTransport(self.server.handler))
             return bridge_run.Bridge(
                 run,
                 driver,
@@ -479,6 +519,244 @@ async def test_the_server_down_mid_run_does_not_lose_events(harness, monkeypatch
     harness.server.handler = flaky
     assert await asyncio.wait_for(harness.make("hi").run(), 20) == 0
     assert harness.server.kinds() == ["prompt", "assistant", "done"]
+
+
+# --- Beat 5: a guardrail stops a tool call and the card shows "prevented" ---
+
+
+async def test_a_blocked_env_read_becomes_one_clean_blocked_event(harness):
+    """A rule for `Read|Grep|Bash` with a folded YAML message: the board gets one `blocked` event
+    whose text is `<rule id>: <reason>` on one line, paired with the stopped call."""
+    assert await asyncio.wait_for(harness.make("read the dotenv file").run(), 20) == 0
+    server = harness.server
+
+    assert server.kinds() == ["prompt", "tool_call", "blocked", "tool_result", "assistant", "done"]
+    [blocked] = server.of(EventKind.BLOCKED)
+    assert blocked.text == "no-env-read: Never read .env. Ask a human for the value you need."
+    [call] = server.of(EventKind.TOOL_CALL)
+    assert (blocked.tool, blocked.args) == (call.tool, call.args)
+    assert blocked.tool == "Read" and blocked.args["file_path"].endswith("/.env")
+    assert blocked.files == [blocked.args["file_path"]]
+    [result] = server.of(EventKind.TOOL_RESULT)
+    assert result.text == "Blocked by factory guardrail no-env-read: " + blocked.text.split(": ", 1)[1]
+    assert server.runs[-1].status is RunStatus.DONE
+
+
+class _RecordingSink(bridge_run.PrintSink):
+    def __init__(self) -> None:
+        self.sent: list[RunEvent] = []
+
+    def events(self, events: list[RunEvent]) -> None:
+        self.sent += events
+
+
+async def test_a_guard_log_entry_without_a_rule_id_or_message_still_reads_well(harness):
+    bridge = harness.make("hi")
+    bridge.sink = sink = _RecordingSink()
+    log_path = harness.scratch / "guard.log"
+    log_path.write_text(json.dumps({"tool": "Bash", "tool_input": {"command": "x"}}) + "\n")
+    bridge.driver.guard_log = log_path
+    bridge._drain_guard_log()
+    [blocked] = sink.sent
+    assert blocked.kind is EventKind.BLOCKED
+    assert blocked.text == "unnamed: This tool call is not allowed."
+
+
+# --- Beat 2: a card never stays on "needs input" once the agent is gone ---
+
+
+def _final_run(server: MockServer) -> Run:
+    final = server.runs[-1]
+    assert final.ended_at is not None, "the last post marks the run as ended"
+    return final
+
+
+async def test_an_agent_that_crashes_while_asking_settles_the_question_and_fails(harness):
+    assert await asyncio.wait_for(harness.make("vanish mid question").run(), 20) == 1
+    server = harness.server
+
+    assert server.kinds() == ["prompt", "assistant", "question", "follow_up", "error"]
+    assert "exited with code 1" in (server.of(EventKind.ERROR)[0].text or "")
+    assert _final_run(server).status is RunStatus.FAILED
+
+
+async def test_an_agent_that_quits_while_asking_settles_the_question_and_finishes(harness):
+    assert await asyncio.wait_for(harness.make("leave mid question").run(), 20) == 0
+    server = harness.server
+
+    assert server.kinds() == ["prompt", "assistant", "question", "follow_up", "done"]
+    assert _final_run(server).status is RunStatus.DONE
+
+
+async def test_closing_the_terminal_while_a_question_waits_settles_it(harness):
+    bridge = harness.make("please ask me")
+    task = asyncio.create_task(bridge.run())
+    await _until(lambda: harness.server.of(EventKind.QUESTION))
+    bridge.request_stop("Stopped: the bridge's terminal was closed.")
+
+    assert await asyncio.wait_for(task, 20) == 0
+    assert harness.server.kinds()[-3:] == ["question", "follow_up", "done"]
+    assert harness.server.of(EventKind.DONE)[-1].text == "Stopped: the bridge's terminal was closed."
+    assert _final_run(harness.server).status is RunStatus.DONE
+    assert bridge.driver.returncode is not None, "no claude process is left behind"
+
+
+async def test_a_bridge_crash_while_a_question_waits_still_ends_the_run(harness, monkeypatch):
+    bridge = harness.make("please ask me")
+    task = asyncio.create_task(bridge.run())
+    await _until(lambda: harness.server.of(EventKind.QUESTION))
+
+    async def broken(command: BridgeCommand) -> None:
+        raise RuntimeError("bug in the bridge")
+
+    monkeypatch.setattr(bridge, "_on_command", broken)
+    # A block the bridge hasn't read yet: it must land before the error, not after it.
+    assert bridge.driver.guard_log is not None
+    with bridge.driver.guard_log.open("a") as guard_log:
+        guard_log.write(json.dumps({"rule_id": "r", "message": "m", "tool": "Bash", "tool_input": {}}) + "\n")
+    await harness.steering.queue.put(BridgeCommand(id="cmd-9", type="answer", text="sqlite", by="nikola"))
+
+    with pytest.raises(RuntimeError, match="bug in the bridge"):
+        await asyncio.wait_for(task, 20)
+    # The question is settled before the error: the server ignores an error while one is open.
+    assert harness.server.kinds()[-4:] == ["question", "blocked", "follow_up", "error"]
+    assert "the bridge crashed" in (harness.server.of(EventKind.ERROR)[0].text or "")
+    assert _final_run(harness.server).status is RunStatus.FAILED
+    assert bridge.driver.returncode is not None, "no claude process is left behind"
+
+
+async def test_a_failing_agent_shutdown_still_posts_the_final_run(harness, monkeypatch):
+    bridge = harness.make("hi")
+    real_aclose = bridge.driver.aclose
+
+    async def aclose() -> None:
+        await real_aclose()
+        raise OSError("process table is weird")
+
+    monkeypatch.setattr(bridge.driver, "aclose", aclose)
+    assert await asyncio.wait_for(bridge.run(), 20) == 0
+    assert _final_run(harness.server).status is RunStatus.DONE
+
+
+class _StubBridge:
+    def __init__(self) -> None:
+        self.inbox: asyncio.Queue[bridge_run.Item] = asyncio.Queue()
+        self.stops: list[str] = []
+
+    def request_stop(self, reason: str) -> None:
+        self.stops.append(reason)
+
+
+def _capture_signal_handlers(monkeypatch, hup=signal.SIG_DFL) -> dict:
+    installed: dict = {}
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(
+        loop, "add_signal_handler", lambda sig, cb, *args: installed.update({sig: (cb, args)})
+    )
+    monkeypatch.setattr(bridge_run.signal, "getsignal", lambda sig: hup)
+    return installed
+
+
+async def test_a_closed_terminal_stops_the_agent_like_ctrl_c(monkeypatch):
+    installed = _capture_signal_handlers(monkeypatch)
+    stub = _StubBridge()
+    bridge_run._install_signal_handlers(stub)  # type: ignore[arg-type]
+    assert set(installed) == {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+
+    callback, args = installed[signal.SIGHUP]
+    callback(*args)
+    assert stub.stops == ["Stopped: the bridge's terminal was closed."]
+    callback(*args)  # a second signal stops waiting for the agent
+    assert stub.inbox.get_nowait() == bridge_run.Exited(None)
+
+
+async def test_under_nohup_a_closed_terminal_does_not_stop_the_agent(monkeypatch):
+    installed = _capture_signal_handlers(monkeypatch, hup=signal.SIG_IGN)
+    bridge_run._install_signal_handlers(_StubBridge())  # type: ignore[arg-type]
+    assert set(installed) == {signal.SIGINT, signal.SIGTERM}
+
+
+# --- the same, against the real board server ---
+
+
+def _forward_to(board: TestClient) -> httpx.MockTransport:
+    def handle(request: httpx.Request) -> httpx.Response:
+        answer = board.request(
+            request.method,
+            request.url.path,
+            content=request.content,
+            headers={"content-type": "application/json"},
+        )
+        return httpx.Response(answer.status_code, content=answer.content, headers=answer.headers)
+
+    return httpx.MockTransport(handle)
+
+
+def _no_pr(proposal):
+    raise AssertionError("no PR in this test")
+
+
+@pytest.fixture
+def board(tmp_path):
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        repo=tmp_path,
+        settle_s=0.02,
+        collaborators=Collaborators(open_pr=_no_pr, merge_pr=_no_pr),
+    )
+    with TestClient(create_app(settings)) as client:
+        yield client
+
+
+def _card(board: TestClient, run_id: str):
+    snap = Snapshot.model_validate(board.get("/api/snapshot").json())
+    run = next(run for run in snap.runs if run.id == run_id)
+    task = next(task for task in snap.tasks if task.id == run.task_id)
+    questions = [q for q in snap.questions if q.run_id == run_id]
+    return run, task, questions
+
+
+@pytest.mark.parametrize(
+    ("prompt", "code", "run_status"),
+    [("vanish mid question", 1, RunStatus.FAILED), ("leave mid question", 0, RunStatus.DONE)],
+)
+async def test_on_the_real_server_a_card_never_stays_on_needs_input(harness, board, prompt, code, run_status):
+    bridge = harness.make(prompt, transport=_forward_to(board))
+    assert await asyncio.wait_for(bridge.run(), 20) == code
+
+    run, task, questions = _card(board, bridge.run_model.id)
+    assert run.status is run_status and run.ended_at is not None
+    assert task.status is not TaskStatus.NEEDS_INPUT
+    assert [q.status for q in questions] == ["answered"], "the question was asked, then settled"
+
+
+async def test_on_the_real_server_a_bridge_crash_frees_the_waiting_card(harness, board, monkeypatch):
+    bridge = harness.make("please ask me", transport=_forward_to(board))
+    task = asyncio.create_task(bridge.run())
+    await _until(lambda: bridge.state is bridge_run.State.WAITING)
+    await _until(lambda: _card(board, bridge.run_model.id)[1].status is TaskStatus.NEEDS_INPUT)
+
+    async def broken(command: BridgeCommand) -> None:
+        raise RuntimeError("bug in the bridge")
+
+    monkeypatch.setattr(bridge, "_on_command", broken)
+    await harness.steering.queue.put(BridgeCommand(id="cmd-10", type="answer", text="sqlite", by="nikola"))
+    with pytest.raises(RuntimeError):
+        await asyncio.wait_for(task, 20)
+
+    run, card, questions = _card(board, bridge.run_model.id)
+    assert run.status is RunStatus.FAILED and run.ended_at is not None
+    assert card.status is not TaskStatus.NEEDS_INPUT
+    assert all(q.status == "answered" for q in questions)
+
+
+async def test_on_the_real_server_a_block_shows_as_prevented(harness, board):
+    bridge = harness.make("read the dotenv file", transport=_forward_to(board))
+    assert await asyncio.wait_for(bridge.run(), 20) == 0
+    events = [RunEvent.model_validate(e) for e in board.get(f"/api/runs/{bridge.run_model.id}/events").json()]
+    [blocked] = [e for e in events if e.kind is EventKind.BLOCKED]
+    assert blocked.text == "no-env-read: Never read .env. Ask a human for the value you need."
+    assert _card(board, bridge.run_model.id)[0].status is RunStatus.DONE
 
 
 def test_build_instructions_without_agent_md_is_the_protocol_alone(tmp_path):

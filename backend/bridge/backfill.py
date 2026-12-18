@@ -18,9 +18,11 @@ A session is kept when:
 
 Each kept session is posted as `Run(mode=backfill, steerable=False)` with a deterministic id
 (`cc-<sessionId>` / `codex-<id>`), so re-running converges: the server ignores events it already
-has by `(run_id, seq)`. The run goes first with its final status, then its events in ordered
-batches. Every posted run with new events triggers server-side Grok scoring and a summary, so
-`--max-sessions` (default 50) caps one import; the newest sessions win.
+has by `(run_id, seq)`, and an imported run never gets a card of its own. Two logs of one session
+(a `.jsonl` next to its `.jsonl.zst`) become one run: the longer log wins. The run goes first with
+its final status, then its events in ordered batches to `FACTORY_SERVER_URL` (default
+`http://127.0.0.1:8000`). Every posted run with new events triggers server-side Grok scoring and
+a summary, so `--max-sessions` (default 50) caps one import; the newest sessions win.
 
 Nothing from a log is printed except the redacted title.
 """
@@ -456,7 +458,14 @@ def collect(
                 "skipping %s: could not parse it", path.name, exc_info=log.isEnabledFor(logging.DEBUG)
             )
             out.skipped["parse error"] += 1
-    out.sessions.sort(key=lambda s: s.run.started_at)
+    longest: dict[str, Session] = {}
+    for session in out.sessions:
+        kept = longest.setdefault(session.run.id, session)
+        if kept is not session:
+            out.skipped["second log of the same session"] += 1
+            if len(session.events) > len(kept.events):
+                longest[session.run.id] = session
+    out.sessions = sorted(longest.values(), key=lambda s: s.run.started_at)
     return out
 
 
