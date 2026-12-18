@@ -1,21 +1,41 @@
 "use client";
 
 import Link from "next/link";
-import { Avatar, PageHead } from "@/components/ui";
+import { useRef, useState } from "react";
+import { ArrowRight, RotateCcw } from "lucide-react";
+import { Avatar, PageHead, Spinner } from "@/components/ui";
 import { ago, usd } from "@/lib/format";
-import { USING_FIXTURES, apiUrl, useFactory, useNow } from "@/lib/useFactory";
+import { USING_FIXTURES, apiUrl, useFactory, useNow, type Connection } from "@/lib/useFactory";
+
+const CONNECTION: Record<Connection, { label: string; cls: string }> = {
+  live: { label: "Connected", cls: "text-green" },
+  connecting: { label: "Connecting…", cls: "text-ink-2" },
+  disconnected: { label: "Not connected", cls: "text-red" },
+  fixtures: { label: "Sample data", cls: "text-decide" },
+};
 
 export default function AdminPage() {
   const { snapshot, connection } = useFactory();
   const now = useNow();
   if (!snapshot) return null;
+  const replay = snapshot.mode === "replay";
+  const online = snapshot.teammates.filter((t) => t.online).length;
 
   return (
     <>
-      <PageHead title="Admin Panel" sub="Team, workspace and spend" />
-      <div className="flex max-w-4xl flex-col gap-5 p-7">
+      <PageHead title="Stage Controls" sub="Run the demo, see who is online and what Grok has cost" />
+      <div className="flex max-w-5xl flex-col gap-6 p-7">
+        <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2">
+          <Stat label="Showing" value={USING_FIXTURES ? "Sample data" : replay ? "Recording" : "Live work"} />
+          <Stat label="Connection" value={CONNECTION[connection].label} cls={CONNECTION[connection].cls} />
+          <Stat label="People online" value={`${online} of ${snapshot.teammates.length}`} />
+          <Stat label="Spent on Grok" value={usd(snapshot.grok_spend_usd)} />
+        </div>
+
+        <RestartReplay replay={replay} />
+
         <section className="card">
-          <h2 className="border-b border-line px-6 py-4 font-semibold">Team</h2>
+          <h2 className="border-b border-line px-6 py-4 text-lg font-semibold tracking-tight">Team</h2>
           <ul className="divide-y divide-line">
             {snapshot.teammates.map((t) => (
               <li key={t.id} className="flex items-center gap-4 px-6 py-3.5">
@@ -27,7 +47,7 @@ export default function AdminPage() {
                   <p className="font-medium">{t.name}</p>
                   <p className="text-[15px] text-ink-3">{t.role}</p>
                 </div>
-                <span className={`text-[15px] ${t.online ? "font-medium text-green" : "text-ink-3"}`}>
+                <span className={`text-[15px] tabular-nums ${t.online ? "font-medium text-green" : "text-ink-3"}`}>
                   {t.online ? "Online" : t.last_seen ? `Last seen ${ago(t.last_seen, now)}` : "Offline"}
                 </span>
               </li>
@@ -35,36 +55,80 @@ export default function AdminPage() {
           </ul>
         </section>
 
-        <section className="card p-6">
-          <h2 className="mb-3 font-semibold">Grok spend</h2>
-          <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-semibold tabular-nums">{usd(snapshot.grok_spend_usd)}</span>
-            <span className="text-[15px] text-ink-3">on this server so far</span>
-          </div>
-        </section>
-
         <section className="card divide-y divide-line">
-          <h2 className="px-6 py-4 font-semibold">Workspace</h2>
-          <Row label="Server" value={USING_FIXTURES ? "Dev fixtures (NEXT_PUBLIC_API_URL=fixtures)" : apiUrl()} />
-          <Row label="Connection" value={{ live: "Connected", connecting: "Connecting…", disconnected: "Disconnected", fixtures: "Dev fixtures" }[connection]} />
-          <Row label="Mode" value={snapshot.mode === "replay" ? "Replay" : "Live"} />
+          <h2 className="px-6 py-4 text-lg font-semibold tracking-tight">This board</h2>
           <div className="flex items-center gap-3 px-6 py-4">
-            <span className="w-32 text-[15px] text-ink-3">Factory</span>
-            <Link href="/factory" className="text-base underline">
-              View the factory definition
-            </Link>
+            <span className="w-36 shrink-0 text-[15px] text-ink-3">Server address</span>
+            <span className="min-w-0 flex-1 truncate text-base">{USING_FIXTURES ? "None, showing sample data" : apiUrl()}</span>
           </div>
+          <Link href="/factory" className="flex items-center gap-3 px-6 py-4 transition-colors hover:bg-hover">
+            <span className="w-36 shrink-0 text-[15px] text-ink-3">Playbook</span>
+            <span className="flex-1 text-base">See how our agents should work</span>
+            <ArrowRight size={17} className="text-ink-3" aria-hidden />
+          </Link>
         </section>
       </div>
     </>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+/** The server restarts playback for every open board, and answers 409 outside Replay Mode. */
+function RestartReplay({ replay }: { replay: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const inFlight = useRef(false);
+
+  const restart = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await fetch(`${apiUrl()}/api/replay/restart`, { method: "POST" });
+      if (res.ok) {
+        setResult({ ok: true, text: "The recording is playing from the beginning." });
+      } else {
+        const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+        const why = typeof body?.detail === "string" ? body.detail : `The server answered with error ${res.status}.`;
+        setResult({ ok: false, text: `The replay did not restart. ${why}` });
+      }
+    } catch {
+      setResult({ ok: false, text: "The replay did not restart. The server didn't answer." });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="flex items-center gap-3 px-6 py-4">
-      <span className="w-32 text-[15px] text-ink-3">{label}</span>
-      <span className="min-w-0 flex-1 truncate text-base">{value}</span>
+    <section className="card flex flex-wrap items-center gap-x-6 gap-y-4 p-6">
+      <div className="min-w-0 flex-1">
+        <h2 className="text-lg font-semibold tracking-tight">Replay</h2>
+        <p className="text-[15px] text-ink-3">
+          {USING_FIXTURES
+            ? "The board is showing sample data, so there is no recording to restart."
+            : replay
+              ? "Play the recorded demo again from the beginning, on every open board."
+              : "The board is showing live work, so there is no recording to restart. This button works when the server is started in replay mode."}
+        </p>
+      </div>
+      <button type="button" className="btn btn-primary h-11 px-5 text-base" disabled={!replay || USING_FIXTURES || busy} onClick={restart}>
+        {busy ? <Spinner /> : <RotateCcw size={18} aria-hidden />} {busy ? "Restarting…" : "Restart replay"}
+      </button>
+      <div role="status" aria-live="polite" className={result ? "w-full" : "sr-only"}>
+        {result && (
+          <p className={`rounded-xl px-4 py-3 text-[15px] font-medium ${result.ok ? "bg-green-bg text-green" : "bg-red-bg text-red"}`}>{result.text}</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Stat({ label, value, cls = "" }: { label: string; value: string; cls?: string }) {
+  return (
+    <div className="card px-5 py-4">
+      <p className="text-[15px] text-ink-3">{label}</p>
+      <p className={`mt-0.5 text-2xl font-semibold tracking-tight tabular-nums ${cls}`}>{value}</p>
     </div>
   );
 }

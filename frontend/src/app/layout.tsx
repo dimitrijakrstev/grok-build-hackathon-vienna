@@ -10,7 +10,7 @@ import { FactoryProvider } from "@/lib/useFactory";
 
 export const metadata: Metadata = {
   title: "Imploa Factory",
-  description: "Every teammate's coding agent, live, on one board.",
+  description: "See what your team and its AI agents are doing, what needs a decision, and what it costs.",
 };
 
 /** Runs before first paint, so a saved dark theme never flashes light. Key and values: ThemeToggle in Shell. */

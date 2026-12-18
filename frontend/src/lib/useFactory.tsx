@@ -32,6 +32,7 @@ import type {
   WsMessage,
 } from "./contract";
 import { fixtureEvents, fixtureFactory, fixtureSnapshot } from "./fixtures";
+import { assignTask, DEFAULT_PROJECT, filterEvents, filterSnapshot, selectProject, useProjects } from "./projects";
 
 const RAW_API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/$/, "");
 export const USING_FIXTURES = RAW_API_URL === "fixtures";
@@ -214,7 +215,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   });
   if (!res.ok) {
     const detail = await errorDetail(res);
-    throw new Error(detail ?? `${method} ${path} failed (${res.status})`);
+    throw new Error(detail ?? `That didn't work (error ${res.status}). Please try again.`);
   }
   return (await res.json()) as T;
 }
@@ -377,22 +378,43 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
     return res.files;
   }, []);
 
-  const fail = useCallback((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"), [toast]);
+  const fail = useCallback(
+    (e: unknown) => {
+      // fetch rejects with a TypeError when the server can't be reached.
+      if (e instanceof TypeError) toast("Can't reach the server. Check the connection and try again.", "error");
+      else toast(e instanceof Error ? e.message : String(e), "error");
+    },
+    [toast],
+  );
+
+  // What the screens see. Everything inside this provider keeps reading the full `state`.
+  const { selectedId, selected, taskProjects } = useProjects();
+  const projectName = selected.name;
+  const visible = useMemo(() => filterSnapshot(state.snapshot, selectedId, taskProjects), [state.snapshot, selectedId, taskProjects]);
+  const visibleEvents = useMemo(() => filterEvents(state.events, visible, selectedId), [state.events, visible, selectedId]);
+  const snapshotVersion = state.snapshotVersion;
 
   const requireMe = useCallback((): string | null => {
     if (me) return me;
     setPickerOpen(true);
-    toast("Pick your teammate in the sidebar first", "error");
+    toast("First choose who you are, at the bottom of the sidebar", "error");
     return null;
   }, [me, toast]);
 
   const api = useMemo<FactoryApi>(() => {
     const snap = () => stateRef.current.snapshot;
 
+    // A task created inside another project is filed there, and the creator is told where the team finds it.
+    const fileTask = (id: string) => {
+      if (selectedId === DEFAULT_PROJECT.id) return;
+      assignTask(id, selectedId);
+      toast(`Added to ${projectName}. The rest of the team sees it in ${DEFAULT_PROJECT.name}.`);
+    };
+
     return {
-      snapshot: state.snapshot,
-      snapshotVersion: state.snapshotVersion,
-      events: state.events,
+      snapshot: visible,
+      snapshotVersion,
+      events: visibleEvents,
       connection,
       me,
       setMe,
@@ -406,6 +428,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
           return await call<Task>("POST", "/api/tasks", body).then(
             (t) => {
               upsert("task", t, true);
+              fileTask(t.id);
               return true;
             },
             (e) => {
@@ -413,8 +436,9 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
               return false;
             },
           );
+        const id = newId("t");
         upsert("task", {
-          id: newId("t"),
+          id,
           ...body,
           run_id: null,
           status: "up_next",
@@ -422,6 +446,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
           created_at: nowIso(),
           updated_at: nowIso(),
         } satisfies Task);
+        fileTask(id);
         return true;
       },
 
@@ -530,10 +555,15 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
       },
 
       async runOptimizer() {
+        // Grok looks at the whole team's work, so show the result where it can be seen.
+        if (selectedId !== DEFAULT_PROJECT.id) {
+          selectProject(DEFAULT_PROJECT.id);
+          toast(`Switched to ${DEFAULT_PROJECT.name}: Grok checks the whole team's work`);
+        }
         if (!USING_FIXTURES) return void (await call<Proposal>("POST", "/api/optimizer/run").then((p) => upsert("proposal", p, true), fail));
         const s = snap();
         const cluster = s?.clusters[0];
-        if (!cluster) return toast("No failing runs to group yet");
+        if (!cluster) return toast("Nothing to fix yet: no repeated mistakes found");
         const id = newId("p");
         const draft: Proposal = {
           id,
@@ -586,7 +616,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
 
       loadFactory,
     };
-  }, [state, connection, me, setMe, pickerOpen, toasts, toast, upsert, fail, requireMe, loadEvents, loadFactory]);
+  }, [visible, visibleEvents, snapshotVersion, selectedId, projectName, connection, me, setMe, pickerOpen, toasts, toast, upsert, fail, requireMe, loadEvents, loadFactory]);
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }
