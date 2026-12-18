@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import { MessageCircleQuestion, MoreHorizontal } from "lucide-react";
 import type { Task } from "@/lib/contract";
 import { COLUMNS, ago } from "@/lib/format";
@@ -11,14 +11,13 @@ import { Avatar, HarnessBadge, ModeBadge, PreventedBadge, ScoreRing, useTeammate
 
 export function TaskCard({
   task,
-  dragging,
-  onDragStart,
-  onDragEnd,
+  onPointerDown,
+  floating,
 }: {
   task: Task;
-  dragging?: boolean;
-  onDragStart?: () => void;
-  onDragEnd?: () => void;
+  onPointerDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  /** The copy that follows the cursor while dragging: no entry animation, no actions. */
+  floating?: boolean;
 }) {
   const { snapshot, events, patchTask } = useFactory();
   const now = useNow();
@@ -70,17 +69,11 @@ export function TaskCard({
 
   return (
     <div
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", task.id);
-        setMenu(false);
-        onDragStart?.();
-      }}
-      onDragEnd={onDragEnd}
-      className={`group card rise relative cursor-grab bg-card transition-[box-shadow,opacity] hover:shadow-md active:cursor-grabbing ${
-        glow ? "glow" : ""
-      } ${dragging ? "opacity-40" : ""}`}
+      onPointerDown={onPointerDown}
+      onDragStart={(e) => e.preventDefault()}
+      className={`group card relative cursor-grab bg-card transition-shadow select-none hover:shadow-md active:cursor-grabbing ${
+        floating ? "shadow-2xl" : "rise"
+      } ${glow ? "glow" : ""}`}
     >
       {run ? (
         <Link href={`/runs/${run.id}`} draggable={false} className="block p-4">
@@ -89,7 +82,7 @@ export function TaskCard({
       ) : (
         <div className="p-4">{body}</div>
       )}
-      <div className="absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+      <div className={`${floating ? "hidden" : ""} absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100`}>
         <PinNoteButton compact anchor={{ kind: "task", task_id: task.id, run_id: run?.id ?? null }} defaultFor={task.assignee_id} where="this task" />
         <div className="relative">
           <button className="icon-btn size-8 bg-card" title="Move or reassign" onClick={() => setMenu((m) => !m)}>

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Plus } from "lucide-react";
 import { AssigneePicker } from "@/components/AssigneePicker";
 import { TaskCard } from "@/components/TaskCard";
+import { useCardDrag } from "@/components/useCardDrag";
 import { Modal, PageHead } from "@/components/ui";
 import type { Task, TaskStatus } from "@/lib/contract";
 import { COLUMNS } from "@/lib/format";
@@ -26,13 +27,13 @@ const COLUMN_EMPTY: Record<TaskStatus, string> = {
 export default function BoardPage() {
   const { snapshot } = useFactory();
   const [creating, setCreating] = useState(false);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overCol, setOverCol] = useState<TaskStatus | null>(null);
   const [pending, setPending] = useState<{ task: Task; to: TaskStatus } | null>(null);
+  const onDrop = useCallback((task: Task, to: TaskStatus) => setPending({ task, to }), []);
+  const { drag, begin } = useCardDrag(onDrop);
+  const overCol = drag?.over ?? null;
   if (!snapshot) return null;
 
   const tasks = snapshot.tasks;
-  const dragged = tasks.find((t) => t.id === dragId) ?? null;
   const live = snapshot.runs.filter((r) => r.status === "running" || r.status === "needs_input").length;
   const waiting = snapshot.tasks.filter((t) => t.status === "needs_input").length;
 
@@ -65,21 +66,7 @@ export default function BoardPage() {
           return (
             <section
               key={col.status}
-              onDragOver={(e) => {
-                if (!dragged || dragged.status === col.status) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                if (overCol !== col.status) setOverCol(col.status);
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOverCol(null);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (dragged && dragged.status !== col.status) setPending({ task: dragged, to: col.status });
-                setOverCol(null);
-                setDragId(null);
-              }}
+              data-col={col.status}
               className={`flex min-w-0 flex-col gap-3 rounded-2xl p-2.5 transition-colors ${
                 overCol === col.status ? "bg-hover ring-2 ring-ink/15" : "bg-canvas"
               }`}
@@ -90,16 +77,15 @@ export default function BoardPage() {
                 <span className="font-normal text-ink-3">{list.length}</span>
               </h2>
               {list.map((t) => (
-                <TaskCard
-                  key={t.id}
-                  task={t}
-                  dragging={dragId === t.id}
-                  onDragStart={() => setDragId(t.id)}
-                  onDragEnd={() => {
-                    setDragId(null);
-                    setOverCol(null);
-                  }}
-                />
+                drag?.task.id === t.id ? (
+                  <div
+                    key={t.id}
+                    className="shrink-0 rounded-2xl border-2 border-dashed border-line-strong bg-card"
+                    style={{ height: drag.height }}
+                  />
+                ) : (
+                  <TaskCard key={t.id} task={t} onPointerDown={(e) => begin(e, t)} />
+                )
               ))}
               {overCol === col.status && (
                 <div className="grid min-h-20 place-items-center rounded-xl border-2 border-dashed border-ink/25 text-[15px] font-medium text-ink-2">
@@ -116,6 +102,16 @@ export default function BoardPage() {
         })}
       </div>
 
+      {drag && (
+        <div
+          className="pointer-events-none fixed z-50"
+          style={{ left: drag.x - drag.dx, top: drag.y - drag.dy, width: drag.width }}
+        >
+          <div className="rotate-[1.5deg]">
+            <TaskCard task={drag.task} floating />
+          </div>
+        </div>
+      )}
       {creating && <NewTaskDialog onClose={() => setCreating(false)} />}
       {pending && <MoveDialog task={pending.task} to={pending.to} onClose={() => setPending(null)} />}
     </>

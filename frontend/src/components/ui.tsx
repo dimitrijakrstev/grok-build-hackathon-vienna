@@ -42,6 +42,7 @@ export function Avatar({
         width={size}
         height={size}
         onError={() => setBroken(true)}
+        draggable={false}
         className={`shrink-0 rounded-full object-cover ${ringCls}`}
         style={{ width: size, height: size }}
       />

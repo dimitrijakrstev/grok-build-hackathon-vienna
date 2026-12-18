@@ -87,6 +87,13 @@ body {
   }
 }
 
+/* while a board card is dragged */
+body.dragging-card,
+body.dragging-card * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
 /* needs input glows amber */
 @keyframes glow {
   0%,
