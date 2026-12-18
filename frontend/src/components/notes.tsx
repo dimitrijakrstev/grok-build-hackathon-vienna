@@ -156,7 +156,7 @@ function PinNoteDialog({
 
 /** One sticky note: who it's from, who it's for, unread dot until the recipient presses Seen. */
 export function NoteCard({ note, showWhere }: { note: StickyNote; showWhere?: boolean }) {
-  const { seeNote } = useFactory();
+  const { me, seeNote } = useFactory();
   const now = useNow();
   const author = useTeammate(note.author_id);
   const target = useTeammate(note.for_teammate_id);
@@ -179,7 +179,7 @@ export function NoteCard({ note, showWhere }: { note: StickyNote; showWhere?: bo
         {unread && <span className="size-2.5 shrink-0 rounded-full bg-amber" title="Not seen yet" />}
       </div>
       <p className="text-base whitespace-pre-wrap text-ink">{note.body}</p>
-      {unread && (
+      {unread && me === note.for_teammate_id && (
         <div className="mt-2 flex justify-end">
           <button className="btn btn-sm" onClick={() => seeNote(note.id)}>
             Seen

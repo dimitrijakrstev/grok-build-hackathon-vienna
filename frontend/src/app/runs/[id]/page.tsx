@@ -31,10 +31,19 @@ export default function RunDetailPage() {
   const owner = useTeammate(run?.teammate_id);
   const scroller = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);
+  const jumped = useRef(false);
   const stepCount = events[id]?.length ?? 0;
 
   // Chat-like: open at the latest step and follow new ones unless the reader scrolled up.
   useLayoutEffect(() => {
+    // A link to one step (evidence on the Scorers page) wins once, when that step has loaded.
+    const target = jumped.current || !window.location.hash ? null : document.getElementById(window.location.hash.slice(1));
+    if (target) {
+      jumped.current = true;
+      pinnedToBottom.current = false;
+      target.scrollIntoView();
+      return;
+    }
     const el = scroller.current;
     if (el && pinnedToBottom.current) el.scrollTop = el.scrollHeight;
   }, [stepCount, id]);
@@ -122,7 +131,7 @@ export default function RunDetailPage() {
                 </p>
               )}
 
-              {evs.length ? (
+              {evs.length || questions.some((q) => q.status === "open") ? (
                 <StepList run={run} events={evs} questions={questions} notes={runNotes} />
               ) : (
                 <Empty

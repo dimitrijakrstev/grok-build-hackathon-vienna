@@ -152,10 +152,13 @@ function NewTaskDialog({ onClose }: { onClose: () => void }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [assignee, setAssignee] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const submit = async () => {
-    if (!title.trim()) return;
-    await createTask({ title: title.trim(), description: description.trim(), assignee_id: assignee });
-    onClose();
+    if (!title.trim() || sending) return;
+    setSending(true);
+    const ok = await createTask({ title: title.trim(), description: description.trim(), assignee_id: assignee });
+    setSending(false);
+    if (ok) onClose();
   };
   return (
     <Modal title="New task" onClose={onClose}>
@@ -182,7 +185,7 @@ function NewTaskDialog({ onClose }: { onClose: () => void }) {
           <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={!title.trim()}>
+          <button className="btn btn-primary" disabled={!title.trim() || sending}>
             Create task
           </button>
         </div>

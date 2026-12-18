@@ -30,6 +30,8 @@ export function useCardDrag(onDrop: (task: Task, to: TaskStatus) => void) {
   const begin = useCallback(
     (e: ReactPointerEvent<HTMLElement>, task: Task) => {
       if (e.button !== 0 || (e.target as HTMLElement).closest("button, input, textarea")) return;
+      // React also bubbles events from dialogs the card opened, which sit elsewhere in the page.
+      if (!e.currentTarget.contains(e.target as Node)) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const sx = e.clientX;
       const sy = e.clientY;

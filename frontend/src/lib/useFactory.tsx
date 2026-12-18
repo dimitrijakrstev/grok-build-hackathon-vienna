@@ -99,16 +99,17 @@ function addEvents(map: Record<string, RunEvent[]>, incoming: RunEvent[]) {
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "snapshot":
-      return { ...state, snapshot: action.snapshot, snapshotVersion: state.snapshotVersion + 1 };
+      return { snapshot: action.snapshot, snapshotVersion: state.snapshotVersion + 1, events: {} };
     case "events":
       return { ...state, events: addEvents(state.events, action.events) };
     case "upsert": {
       const { msg } = action;
       if (msg.type === "snapshot") {
+        // The server may have restarted with other state, so steps load again after each snapshot.
         return {
-          ...state,
           snapshot: msg.data as unknown as Snapshot,
           snapshotVersion: state.snapshotVersion + 1,
+          events: {},
         };
       }
       if (msg.type === "event") return { ...state, events: addEvents(state.events, [msg.data as unknown as RunEvent]) };
@@ -159,7 +160,7 @@ interface FactoryApi {
   setPickerOpen: (open: boolean) => void;
   toasts: Toast[];
   toast: (text: string, tone?: Toast["tone"]) => void;
-  createTask: (body: { title: string; description: string; assignee_id: string | null }) => Promise<void>;
+  createTask: (body: { title: string; description: string; assignee_id: string | null }) => Promise<boolean>;
   patchTask: (id: string, body: { status?: TaskStatus; assignee_id?: string | null }) => Promise<void>;
   answerQuestion: (q: Question, answer: string) => Promise<boolean>;
   followUp: (runId: string, text: string) => Promise<boolean>;
@@ -256,7 +257,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const open = () => {
-      setConnection("connecting");
+      setConnection((c) => (c === "disconnected" ? c : "connecting")); // keep the banner while retrying
       const query = me ? `?teammate=${encodeURIComponent(me)}` : "";
       ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws${query}`);
       ws.onopen = () => {
@@ -321,13 +322,13 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
-  // After each snapshot, preload events for live_bridge runs so "Prevented" badges
+  // After each snapshot, preload events for live and replayed runs so "Prevented" badges
   // show even when the blocked event arrived before this browser connected.
   useEffect(() => {
     if (USING_FIXTURES || state.snapshotVersion === 0) return;
     const snap = stateRef.current.snapshot;
     if (!snap) return;
-    const liveIds = snap.runs.filter((r) => r.mode === "live_bridge").map((r) => r.id);
+    const liveIds = snap.runs.filter((r) => r.mode !== "backfill").map((r) => r.id);
     if (liveIds.length === 0) return;
 
     let cancelled = false;
@@ -341,7 +342,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
         inFlightEventsRef.current.add(runId);
         try {
           const events = await call<RunEvent[]>("GET", `/api/runs/${encodeURIComponent(runId)}/events`);
-          if (!cancelled) dispatch({ type: "events", events });
+          dispatch({ type: "events", events }); // also after a newer snapshot: that pass skipped this run
         } catch {
           /* ignore individual run event load failures */
         } finally {
@@ -389,7 +390,17 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
       toast,
 
       async createTask(body) {
-        if (!USING_FIXTURES) return void (await call<Task>("POST", "/api/tasks", body).then((t) => upsert("task", t, true), fail));
+        if (!USING_FIXTURES)
+          return await call<Task>("POST", "/api/tasks", body).then(
+            (t) => {
+              upsert("task", t, true);
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          );
         upsert("task", {
           id: newId("t"),
           ...body,
@@ -399,6 +410,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
           created_at: nowIso(),
           updated_at: nowIso(),
         } satisfies Task);
+        return true;
       },
 
       async patchTask(id, body) {
