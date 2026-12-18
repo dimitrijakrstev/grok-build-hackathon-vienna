@@ -6,12 +6,12 @@ Live state only, max 60 lines. Rewritten by `/handoff` at the end of each sessio
 
 Win the Grok Build Hackathon Vienna (Fri 18 Dec 2026) with the **Software Factory board** for Imploa AI's "Beyond the Terminal" challenge (primary) and Overall (secondary). Scoring: agent capability 30%, usefulness 25%, use of Grok Build 15%, creativity 15%, demo 15%.
 
-## Now (15:10)
+## Now (15:20)
 
 - **On `main`:** the server, the Grok layer and `factory/`, the board UI in `frontend/` (#31), and the bridge with backfill and the deterministic scorers (#32).
 - **Grok has not run in the product yet.** Nobody has an xAI API key, and the keys in `.env` are empty. The plan is to call the Grok Build CLI instead, which is installed, signed in and tested by hand on Nikola's laptop.
 - **In progress:**
-  - Nikola, task 06 (own session): the live server on `:8000`, the README, the demo script and the merges.
+  - Nikola, task 06 (own session): the live server on `:8000`, the README, the demo script and the merges. #33 corrected the script and README; check whether #15, #19 and #24 can be closed.
   - Nikola, task 07 (next fresh session): Grok through the CLI.
   - Dime, task 05: server hardening. Owns the server files until the freeze. Open: #34, and the false positives in `backend/app/scorers/deterministic.py`.
   - Taskov: no open issues. Test the merged board and branch from `main` for fixes.
@@ -20,8 +20,9 @@ Win the Grok Build Hackathon Vienna (Fri 18 Dec 2026) with the **Software Factor
 ## Next
 
 1. **Task 07 in a fresh session, now.** The prompt is at the end of `tasks/07-nikola-grok-without-api-key.md`. First real summary by 15:40; stop and choose a way out if there is none by 15:50.
-2. Every laptop pulls `main` before it starts a bridge.
-3. 16:00 demo path, 16:45 freeze, 17:00 recording, 17:15 video, 17:45 submit.
+2. **Restart the live server on `:8000` from the main checkout.** It has run since 15:03 without reload, so it misses the #32 change to the scorers. Task 06 owns it.
+3. Every laptop pulls `main` before it starts a bridge.
+4. 16:00 demo path, 16:45 freeze, 17:00 recording, 17:15 video, 17:45 submit.
 
 ## Open questions
 
