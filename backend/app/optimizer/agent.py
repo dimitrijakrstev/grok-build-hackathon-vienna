@@ -23,7 +23,7 @@ from app.grok.transcript import render_run
 from app.optimizer.cluster import pick_cluster
 from app.schemas import Cluster, Proposal, Run, RunEvent, ScoreResult
 
-MODEL = "grok-4.7"
+MODEL: client.GrokModel = "grok-4.7"
 MAX_TURNS = 8
 MAX_USD = 0.50
 TURN_MAX_USD = 0.15

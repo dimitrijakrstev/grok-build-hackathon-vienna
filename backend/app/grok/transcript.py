@@ -12,6 +12,7 @@ import re
 from app.schemas import Run, RunEvent
 
 LINE_CHARS = 400
+MIN_QUOTE_CHARS = 10  # shorter quotes match almost any event
 GAP = "… [{n} events omitted] …"
 
 
@@ -61,13 +62,26 @@ def _plain_body(event: RunEvent) -> str:
     return " ".join(p for p in (event.tool, *values, event.text) if p)
 
 
-def quote_is_real(excerpt: str, event: RunEvent) -> bool:
-    """True when the excerpt really appears in the event (whitespace and case ignored).
+def real_quote(excerpt: str, event: RunEvent) -> str | None:
+    """The excerpt as evidence, or None if it is not really in the event.
 
-    The model sees tool input as JSON, but may quote a command with its quotes unescaped, and
-    may copy the rendered line's "[<event id>] <kind>:" prefix along with the text.
+    The model may copy the rendered line's "[<event id>] <kind>:" prefix along with the text;
+    that prefix is dropped. The rest must appear in the event (whitespace and case ignored), in
+    its JSON-rendered or its plain form, since the model sees tool input as JSON but may quote a
+    command with its quotes unescaped. It must be at least MIN_QUOTE_CHARS long, unless it is the
+    event's whole text: "Done!" can be real evidence, "e" never is.
     """
-    needle = _norm(excerpt.strip("…").strip())
-    needle = needle.removeprefix(_norm(f"[{event.id}]")).strip()
-    needle = needle.removeprefix(f"{event.kind.value}:").strip()
-    return bool(needle) and any(needle in _norm(body) for body in (event_body(event), _plain_body(event)))
+    text = excerpt.strip().strip("…").strip()
+    text = re.sub(rf"^\[{re.escape(event.id)}\]\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(rf"^{re.escape(event.kind.value)}:\s*", "", text, flags=re.IGNORECASE)
+    text = text.strip().strip("…").strip()
+    needle = _norm(text)
+    if not needle or (len(needle) < MIN_QUOTE_CHARS and needle != _norm(event.text or "")):
+        return None
+    if any(needle in _norm(body) for body in (event_body(event), _plain_body(event))):
+        return text
+    return None
+
+
+def quote_is_real(excerpt: str, event: RunEvent) -> bool:
+    return real_quote(excerpt, event) is not None

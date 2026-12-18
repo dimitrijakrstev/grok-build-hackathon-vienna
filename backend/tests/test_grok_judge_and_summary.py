@@ -206,13 +206,34 @@ def test_quote_copied_with_the_rendered_line_prefix_still_counts():
     assert not quote_is_real("[e2] assistant:", EVENTS[2])
 
 
-def test_quotes_shorter_than_10_characters_do_not_parse():
+def test_short_or_extra_quotes_are_dropped_one_by_one_and_the_other_verdict_survives():
+    long_label = "claimed done without running anything at all, " * 3
+    reply = {
+        "skill_adherence": verdict(False, long_label, [("e1", "backend/app/grok/client.py")] * 5),
+        "unearned_done": verdict(False, "no check", [("e2", "pass"), ("e2", "[e2] assistant: e")]),
+    }
+    by = {r.scorer: r for r in judge.parse_judgement(json.dumps(reply), make_run(), EVENTS, 0.0)}
+    assert not by["skill_adherence"].passed
+    assert len(by["skill_adherence"].evidence) == 3  # extra quotes dropped, not a parse failure
+    assert len(by["skill_adherence"].classification) <= 80
+    # "pass" is too short; the prefixed quote leaves one character: no real evidence, no failure
+    assert by["unearned_done"].passed and by["unearned_done"].evidence == []
+
+
+def test_a_short_quote_counts_only_when_it_is_the_whole_event():
+    short = ev(4, EventKind.ASSISTANT, "Done!")
+    assert quote_is_real("[e4] assistant: Done!", short)
+    assert not quote_is_real("Done", short)
+    assert not quote_is_real("[e4] assistant: e", short)
+
+
+def test_stored_evidence_has_the_rendered_prefix_removed():
     reply = {
         "skill_adherence": verdict(True, "ok"),
-        "unearned_done": verdict(False, "no check", [("e2", "pass")]),
+        "unearned_done": verdict(False, "no check", [("e2", "[e2] assistant: Done! The spend cap works")]),
     }
-    with pytest.raises(ValueError):
-        judge.parse_judgement(json.dumps(reply), make_run(), EVENTS, 0.0)
+    by = {r.scorer: r for r in judge.parse_judgement(json.dumps(reply), make_run(), EVENTS, 0.0)}
+    assert by["unearned_done"].evidence[0].excerpt == "Done! The spend cap works"
 
 
 @pytest.mark.parametrize(

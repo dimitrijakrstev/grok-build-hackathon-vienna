@@ -6,10 +6,10 @@ from app.grok import client
 from app.grok.transcript import render_run
 from app.schemas import Run, RunEvent
 
-MODEL = "grok-4.3"
+MODEL: client.GrokModel = "grok-4.3"
 MAX_LEN = 90
 MAX_USD = 0.01
-TRANSCRIPT_CHARS = 8_000
+TRANSCRIPT_CHARS = 6_000  # fits $0.01 even if every character is non-ASCII
 
 INSTRUCTIONS = (
     "You watch a teammate's coding agent. Write ONE line, at most 80 characters, plain English, "
