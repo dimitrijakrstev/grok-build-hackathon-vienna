@@ -1,5 +1,6 @@
 # Task 01: Build the server that every laptop and browser talks to
 
+- **Status:** done, merged in #3. Nikola's next task is `tasks/06-nikola-integration.md`.
 - **Owner:** Nikola (captain, merges PRs) · **Agent:** T3 Code or Antigravity
 - **Goal:** two browsers and one bridged agent share live state through one FastAPI server, and a human answer in one browser reaches the agent.
 - **Branch / worktree:** `feat/server` in `../gbh-server`

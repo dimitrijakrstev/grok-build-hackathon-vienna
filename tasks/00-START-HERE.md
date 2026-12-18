@@ -16,8 +16,9 @@ brew install uv                      # if `uv` is missing (Python backend and br
 
 | Who | File | Branch | Agent |
 |---|---|---|---|
-| Nikola | `tasks/01-nikola-server.md` | `feat/server` | T3 Code / Antigravity |
+| Nikola | `tasks/06-nikola-integration.md` (task 01 is done, #3) | `feat/integration` | Claude Code |
 | Dime | `tasks/02-dime-bridge-and-scorers.md` | `feat/bridge` | Claude Code / Codex |
+| Dime, second agent | `tasks/05-dime-astra-hardening.md` | one small branch per PR | Codex, GPT-6.3 Astra, high |
 | Taskov | `tasks/03-taskov-board-ui.md` | `feat/board-ui` | Claude Code |
 | Jakov | `tasks/04-jakov-grok-and-factory.md` | `feat/grok-factory` | Claude Code |
 
@@ -39,12 +40,13 @@ git worktree add ../gbh-<branch-slug> -b <branch> origin/main && cd ../gbh-<bran
 
 | Path | Owner |
 |---|---|
-| `backend/app/schemas.py`, `main.py`, `state.py`, `ws.py`, `routes/`, `factory_git.py`, `replay.py`, `backend/tests/test_server*.py` | Nikola |
+| `backend/app/schemas.py` | Nikola |
+| `backend/app/main.py`, `state.py`, `ws.py`, `routes/`, `factory_git.py`, `replay.py`, `backend/tests/test_server*.py`, `test_contract*.py`, `test_e2e*.py`, `test_properties*.py`, `docs/adr/`, `LICENSE` | Dime's second agent (task 05) until the freeze |
 | `backend/bridge/`, `backend/app/scorers/__init__.py`, `backend/app/scorers/deterministic.py`, `backend/tests/test_bridge*.py`, `backend/tests/test_deterministic*.py` | Dime |
 | `frontend/` | Taskov |
 | `backend/app/grok/`, `backend/app/scorers/judge.py`, `backend/app/optimizer/`, `factory/`, `backend/tests/test_grok*.py`, `backend/tests/test_optimizer*.py` | Jakov |
 | `README.md`, `docs/deliverables/`, `SPEC.md`, `HANDOFF.md` | Nikola (Taskov edits the demo script) |
-| `backend/pyproject.toml` | Nikola; others ask him to add a dependency |
+| `backend/pyproject.toml` | Nikola for runtime dependencies, task 05 for dev dependencies and test config; everyone else asks |
 
 ## Clock
 
