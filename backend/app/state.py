@@ -250,8 +250,7 @@ class Store:
     def register_run(self, run: Run) -> Run:
         """Add or update a run. Safe to repeat: what the server derived itself is kept."""
         _get(self.teammates, run.teammate_id, "teammate")
-        if run.task_id is not None:
-            _get(self.tasks, run.task_id, "task")
+        requested = _get(self.tasks, run.task_id, "task") if run.task_id is not None else None
         if run.steerable and (run.mode is not RunMode.LIVE_BRIDGE or run.harness not in STEERABLE_HARNESSES):
             raise Invalid("only live Claude Code and Codex runs are steerable")
 
@@ -281,9 +280,14 @@ class Store:
                     "ended_at": None if waiting else run.ended_at or existing.ended_at,
                 }
             )
-        elif run.task_id is None and run.mode is RunMode.LIVE_BRIDGE:
-            # Every live run needs a card, or its question would be invisible on the board.
-            run = run.model_copy(update={"task_id": self._card_for(run).id})
+        elif run.mode is RunMode.LIVE_BRIDGE:
+            owner = self.runs.get(requested.run_id) if requested and requested.run_id else None
+            if requested is None or (
+                owner is not None
+                and owner.mode is RunMode.LIVE_BRIDGE
+                and owner.status in {RunStatus.RUNNING, RunStatus.NEEDS_INPUT}
+            ):
+                run = run.model_copy(update={"task_id": self._card_for(run).id})
 
         run = run.model_copy(update={"cost_usd": max(run.cost_usd, self._event_cost(run.id))})
         self._put(self.runs, "run", run)

@@ -82,16 +82,45 @@ def test_bridge_usage_updates_cannot_undo_a_card_move(tmp_path):
         assert [t.id for t in snapshot(http).tasks if t.run_id == "r1"] == [target]
 
 
-@pytest.mark.parametrize("via", ["register", "patch"])
-def test_replacing_a_link_detaches_the_previous_runs_question(tmp_path, via):
+@pytest.mark.parametrize("waiting", [False, True])
+def test_second_bridge_gets_its_own_card_even_after_retry(tmp_path, waiting):
+    with server(tmp_path) as http:
+        original = ok(http.post("/api/runs", json=run_body()))["task_id"]
+        if waiting:
+            post_events(http, event_body(1, "question", text="Which port?"))
+        second = run_body("r2", task_id=original, teammate_id="jakov", title="Review")
+        assigned = ok(http.post("/api/runs", json=second))["task_id"]
+        assert assigned and assigned != original
+
+    with server(tmp_path) as http:
+        assert ok(http.post("/api/runs", json=second))["task_id"] == assigned
+        state = snapshot(http)
+        assert {t.id: t.run_id for t in state.tasks} == {original: "r1", assigned: "r2"}
+        assert statuses(http, "r2") == ("running", "in_progress")
+        if waiting:
+            assert statuses(http) == ("needs_input", "needs_input")
+            (question,) = state.questions
+            assert question.task_id == original
+            with http.websocket_connect("/ws/bridge/r1") as bridge:
+                ok(http.post(f"/api/questions/{question.id}/answer", json={"answer": "8000", "by": "dime"}))
+                assert bridge.receive_json()["question_id"] == question.id
+        assert statuses(http) == ("running", "in_progress")
+
+
+def test_second_bridge_can_reuse_a_finished_card(tmp_path):
+    with server(tmp_path) as http:
+        card = ok(http.post("/api/runs", json=run_body()))["task_id"]
+        post_events(http, event_body(1, "done"))
+        assert ok(http.post("/api/runs", json=run_body("r2", task_id=card)))["task_id"] == card
+        assert [task.run_id for task in snapshot(http).tasks] == ["r2"]
+
+
+def test_explicit_relink_detaches_the_previous_runs_question(tmp_path):
     with server(tmp_path) as http:
         ask(http)
         task = snapshot(http).tasks[0]
-        if via == "register":
-            ok(http.post("/api/runs", json=run_body("r2", task_id=task.id)))
-        else:
-            ok(http.post("/api/runs", json=run_body("r2")))
-            ok(http.patch(f"/api/tasks/{task.id}", json={"run_id": "r2"}))
+        ok(http.post("/api/runs", json=run_body("r2")))
+        ok(http.patch(f"/api/tasks/{task.id}", json={"run_id": "r2"}))
         state = snapshot(http)
         assert state.questions[0].task_id is None
         assert next(r for r in state.runs if r.id == "r1").task_id is None
