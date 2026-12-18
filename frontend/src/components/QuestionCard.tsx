@@ -45,8 +45,8 @@ function OptionButton({ option, sending, sent, locked, onSend, size }: {
   return (
     <button
       type="button"
-      className={`btn border-amber-line bg-card font-semibold hover:border-amber hover:bg-amber-bg ${
-        size === "lg" ? "h-11 px-5 text-base" : "h-9 px-3.5"
+      className={`btn h-auto max-w-full border-amber-line bg-card text-left whitespace-normal font-semibold hover:border-amber hover:bg-amber-bg ${
+        size === "lg" ? "min-h-11 px-5 py-2 text-base" : "min-h-9 px-3.5 py-1.5"
       } ${sent === option ? "border-green bg-green-bg text-green" : ""}`}
       disabled={locked}
       aria-busy={sending === option}
