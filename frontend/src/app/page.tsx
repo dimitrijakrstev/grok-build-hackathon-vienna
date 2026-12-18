@@ -12,15 +12,15 @@ import { useFactory } from "@/lib/useFactory";
 
 const COLUMN_DOT: Record<TaskStatus, string> = {
   up_next: "bg-line-strong",
-  in_progress: "bg-ink",
+  in_progress: "bg-blue",
   needs_input: "bg-amber",
   done: "bg-green",
 };
 
 const COLUMN_EMPTY: Record<TaskStatus, string> = {
-  up_next: "Nothing queued",
+  up_next: "Nothing waiting to start",
   in_progress: "No agent is working right now",
-  needs_input: "No agent is waiting on a human",
+  needs_input: "Nothing needs your decision",
   done: "Nothing finished yet",
 };
 
@@ -44,11 +44,11 @@ export default function BoardPage() {
         title="Board"
         sub={
           <>
-            {live} {live === 1 ? "agent" : "agents"} working
+            <span className="tabular-nums">{live}</span> active {live === 1 ? "agent" : "agents"}
             {waiting > 0 && (
               <>
                 {" · "}
-                <span className="font-semibold text-amber">{waiting} waiting on a human</span>
+                <span className="font-semibold text-amber tabular-nums">{waiting} {waiting === 1 ? "needs" : "need"} your decision</span>
               </>
             )}
           </>
@@ -59,7 +59,7 @@ export default function BoardPage() {
         </button>
       </PageHead>
 
-      <div className="grid min-w-[1000px] grid-cols-4 gap-4 p-5">
+      <div className="grid min-w-[1060px] grid-cols-4 gap-5 p-6">
         {COLUMNS.map((col) => {
           const list = tasks
             .filter((t) => t.status === col.status)
@@ -68,18 +68,18 @@ export default function BoardPage() {
             <section
               key={col.status}
               data-col={col.status}
-              className={`flex min-w-0 flex-col gap-3 rounded-2xl p-2.5 transition-colors ${
+              className={`flex min-w-0 flex-col gap-3 rounded-2xl p-3 transition-colors ${
                 overCol === col.status
                   ? "bg-hover ring-2 ring-ink/15"
                   : col.status === "needs_input" && list.length > 0
-                    ? "bg-amber-bg/70"
+                    ? "bg-amber-bg/60 ring-1 ring-amber-line"
                     : "bg-canvas"
               }`}
             >
               <h2 className="flex items-center gap-2 px-1.5 pt-1 text-base font-semibold">
                 <span className={`size-2.5 rounded-full ${COLUMN_DOT[col.status]}`} />
                 {col.label}
-                <span className={col.status === "needs_input" && list.length > 0 ? "font-bold text-amber" : "font-normal text-ink-3"}>
+                <span className={`ml-auto tabular-nums ${col.status === "needs_input" && list.length > 0 ? "font-bold text-amber" : "font-normal text-ink-3"}`}>
                   {list.length}
                 </span>
               </h2>
@@ -132,7 +132,7 @@ function MoveDialog({ task, to, onClose }: { task: Task; to: TaskStatus; onClose
   return (
     <Modal title="Move task" onClose={onClose}>
       <p className="text-base">
-        Are you sure you want to move <b>“{task.title}”</b> to <b>{LABEL[to]}</b>?
+        Move <b>“{task.title}”</b> to <b>{LABEL[to]}</b>?
       </p>
       <div className="mt-6 flex justify-end gap-2">
         <button className="btn" onClick={onClose}>

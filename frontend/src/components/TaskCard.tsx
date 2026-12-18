@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { MessageCircleQuestion, MoreHorizontal } from "lucide-react";
+import { MessageCircleQuestion, MoreHorizontal, ShieldCheck } from "lucide-react";
 import type { Task } from "@/lib/contract";
 import { COLUMNS, ago } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
 import { NoteCount, PinNoteButton } from "./notes";
 import { QuickReplies } from "./QuestionCard";
-import { Avatar, HarnessBadge, ModeBadge, PreventedBadge, ScoreRing, useTeammate } from "./ui";
+import { Avatar, HarnessBadge, ModeBadge, ScoreRing, useTeammate } from "./ui";
 
 export function TaskCard({
   task,
@@ -47,8 +47,8 @@ export function TaskCard({
   const head = (
     <>
       {glow && (
-        <p className="mb-2 flex items-center gap-1.5 text-[15px] font-bold tracking-wide text-amber uppercase">
-          <MessageCircleQuestion size={17} /> Needs input
+        <p className="mb-2.5 flex items-center gap-1.5 text-[15px] font-bold text-amber">
+          <MessageCircleQuestion size={17} aria-hidden /> Needs your decision
         </p>
       )}
       <div className="flex items-start gap-2.5">
@@ -59,7 +59,7 @@ export function TaskCard({
       {run ? (
         <p className="mt-1.5 line-clamp-2 text-[15px] text-ink-2">{run.summary ?? <span className="text-ink-3">No summary yet</span>}</p>
       ) : (
-        <p className="mt-1.5 text-[15px] text-ink-3">{task.description || (assignee ? "No run yet" : "Unassigned")}</p>
+        <p className="mt-1.5 text-[15px] text-ink-3">{task.description || (assignee ? "Work has not started" : "Nobody assigned yet")}</p>
       )}
 
       {question && !quick && <QuestionPrompt prompt={question.prompt} />}
@@ -72,16 +72,23 @@ export function TaskCard({
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <ModeBadge run={run} />
           <HarnessBadge harness={run.harness} />
-          {run.status === "failed" && <span className="badge border-red bg-red-bg text-red">Failed</span>}
-          {prevented && <PreventedBadge />}
+          {run.status === "failed" && <span className="badge badge-red">Stopped with an error</span>}
         </div>
+      )}
+      {prevented && (
+        <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-medium text-green" title="A safety rule stopped a risky action before it ran">
+          <span className="badge badge-green font-semibold">
+            <ShieldCheck size={15} aria-hidden /> Prevented
+          </span>
+          Blocked before damage
+        </p>
       )}
 
       <div className="mt-3 flex items-center gap-2 border-t border-line pt-3 text-[15px] text-ink-3">
         {run && <ScoreRing scores={scores} size={32} />}
         <NoteCount notes={notes} />
         <span className="flex-1" />
-        <span>{ago(task.updated_at, now)}</span>
+        <span className="tabular-nums">{ago(task.updated_at, now)}</span>
       </div>
     </>
   );

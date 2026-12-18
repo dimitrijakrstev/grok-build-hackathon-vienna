@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { EyeOff, Pin, StickyNote as NoteIcon } from "lucide-react";
+import { Lock, Pin, StickyNote as NoteIcon } from "lucide-react";
 import type { NoteAnchor, StickyNote } from "@/lib/contract";
 import { ago } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
@@ -135,10 +135,10 @@ function PinNoteDialog({
             onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && send()}
           />
         </label>
-        <p className="flex items-start gap-2 rounded-xl bg-hover px-3.5 py-3 text-[15px] text-ink-2">
-          <NoteIcon size={17} className="mt-0.5 shrink-0" />
+        <p className="flex items-start gap-2 rounded-xl border border-note-line bg-note px-3.5 py-3 text-[15px] text-ink-2">
+          <Lock size={17} className="mt-0.5 shrink-0" aria-hidden />
           <span>
-            Goes to <b>{target?.name ?? "the developer"}</b>, pinned on {where}. It is never sent to the agent.
+            <b className="font-semibold text-ink">Private note for engineer — never sent to AI.</b> {target?.name ?? "The engineer"} will see it on {where}.
           </span>
         </p>
         <div className="flex justify-end gap-2">
@@ -165,7 +165,7 @@ export function NoteCard({ note, showWhere }: { note: StickyNote; showWhere?: bo
     note.anchor.kind === "diff_line"
       ? `${note.anchor.file}:${note.anchor.line}`
       : note.anchor.kind === "run_step"
-        ? "a run step"
+        ? "a step in the session"
         : "the task";
   return (
     <div className="rise relative rounded-xl border border-note-line bg-note px-4 py-3">
@@ -185,8 +185,8 @@ export function NoteCard({ note, showWhere }: { note: StickyNote; showWhere?: bo
         )}
       </div>
       <p className="text-base whitespace-pre-wrap text-ink">{note.body}</p>
-      <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-note-line bg-card px-2.5 py-0.5 text-[15px] font-medium text-ink-2">
-        <EyeOff size={14} /> For the developer · never sent to the agent
+      <p className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-note-line bg-card px-2.5 py-0.5 text-[15px] font-medium text-ink-2">
+        <Lock size={14} className="shrink-0" aria-hidden /> Private note for engineer — never sent to AI
       </p>
     </div>
   );
@@ -196,7 +196,7 @@ export function NoteCount({ notes }: { notes: StickyNote[] }) {
   if (!notes.length) return null;
   const unread = notes.some((n) => !n.seen_at);
   return (
-    <span className="badge relative bg-note" title={`${notes.length} sticky ${notes.length === 1 ? "note" : "notes"}`}>
+    <span className="badge relative border-note-line bg-note tabular-nums" title={`${notes.length} private ${notes.length === 1 ? "note" : "notes"}`}>
       <NoteIcon size={15} />
       {notes.length}
       {unread && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber ring-2 ring-card" />}

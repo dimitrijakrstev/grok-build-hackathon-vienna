@@ -111,16 +111,16 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
   return (
     <div className="glow rise rounded-2xl border-2 bg-card p-5">
       <div className="mb-2 flex items-center gap-2 text-base font-semibold text-amber">
-        <MessageCircleQuestion size={20} /> Needs input · asked {ago(question.created_at, now)}
+        <MessageCircleQuestion size={20} /> Needs your decision · asked {ago(question.created_at, now)}
       </div>
       <p className="text-lg leading-snug font-medium">{question.prompt}</p>
       {steerable ? (
         <>
           {!me && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-line bg-amber-bg/60 px-3.5 py-2.5 text-[15px] text-ink">
-              <span>Pick your teammate before answering so the agent knows who replied.</span>
+              <span>Tell us who you are first, so the answer carries your name.</span>
               <button type="button" className="btn btn-sm border-ink" onClick={() => setPickerOpen(true)}>
-                Pick teammate
+                Choose your name
               </button>
             </div>
           )}
@@ -140,7 +140,7 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
           >
             <input
               className="field h-11"
-              placeholder="Or type an answer…"
+              placeholder="Or write your own answer…"
               value={text}
               onChange={(e) => setText(e.target.value)}
               disabled={locked}
@@ -150,11 +150,11 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
             </button>
           </form>
           <p className="mt-2.5 text-[15px] text-ink-3">
-            {sent ? "Sent. Waiting for the agent to pick it up…" : "Your answer goes to the agent and it carries on."}
+            {sent ? "Sent. Waiting for the agent to pick it up…" : "The agent gets your answer and continues its work."}
           </p>
         </>
       ) : (
-        <p className="mt-3 text-[15px] text-ink-3">View only: this run can&apos;t be answered from the board.</p>
+        <p className="mt-3 text-[15px] text-ink-3">You can read this question here, but it can&apos;t be answered from this page.</p>
       )}
     </div>
   );
