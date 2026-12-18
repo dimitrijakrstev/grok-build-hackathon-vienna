@@ -1,50 +1,59 @@
-# grok-build-hackathon-vienna
+# Software Factory board
 
-Our team's entry for the Grok Build Hackathon Vienna (Fri 18 Dec 2026, 6-hour build). The idea is being locked; see `docs/product/idea.md`.
+**Beyond the terminal: see every teammate's coding agent, steer it from the browser, and let Grok fix what keeps going wrong.**
 
-## Start here
+Built at the Grok Build Hackathon Vienna (18 Dec 2026) for Imploa AI's "Beyond the Terminal" challenge.
 
-| You want… | Read |
+A dev team where everyone runs coding agents in a private terminal has no idea who is doing what, where an agent is stuck, or which mistakes keep repeating. This board fixes that:
+
+- **See:** every teammate's agent runs (Claude Code, Codex, Antigravity, T3 Code, Grok Build, OpenCode) on one live board.
+- **Steer:** answer an agent's question or send a follow-up from any laptop. The agent continues on its owner's machine.
+- **Note:** pin a sticky note for the developer on a task, a run step or a diff line. It never goes into the agent's context.
+- **Improve:** scorers judge every run (three in code, two by `grok-4.7`). A Grok-4.7 agent finds the failure that recurs across the team, opens a real PR to `factory/`, and once it's applied the same mistake is **prevented** live.
+
+> Status: in progress during the event. The plan is [`SPEC.md`](SPEC.md).
+
+## For judges
+
+| Criterion | Where to look |
 |---|---|
-| Where things stand now | `HANDOFF.md` |
-| The idea, users, constraints and deadlines | `docs/product/idea.md` |
-| Domain vocabulary | `GLOSSARY.md` |
-| How agents work in this repo | `AGENTS.md` (every agent; `CLAUDE.md` imports it) and `docs/agents/orchestration.md` |
-| Which agent skill to use when | `docs/agents/skills.md` |
-| Branch, commit and PR conventions | `docs/agents/git-workflow.md` |
+| Agent capability (30%) | Steerable agents through the bridge ([`backend/bridge/`](backend/bridge/)); the Grok-4.7 optimizer agent with tools ([`backend/app/optimizer/`](backend/app/optimizer/)) that opens real PRs; guardrails enforced in code ([`factory/guardrails.yaml`](factory/guardrails.yaml)) |
+| Usefulness & impact (25%) | Imploa's stated pain, shown on our own real sessions from today ([`SPEC.md` § 1](SPEC.md)) |
+| Use of Grok Build (15%) | `grok-4.7` judges and optimizer, `grok-4.3` run summaries, all through one capped, Langfuse-traced client ([`backend/app/grok/`](backend/app/grok/)) |
+| Creativity (15%) | Sticky notes pinned to a diff line for the human, not the agent; a factory that rewrites its own rules; a board that shows its own build |
+| Demo & pitch (15%) | [90-second script](docs/deliverables/2026-12-18/demo-script.md); every screen is labelled LIVE, VIEW ONLY or REPLAY |
 
-## Setup
+## Run it
 
 ```bash
-git clone https://github.com/dimitrijakrstev/grok-build-hackathon-vienna && cd grok-build-hackathon-vienna
-scripts/bootstrap.sh          # git hooks: gitleaks, Conventional Commits, no commits to main
-cp .env.example .env          # then fill in the keys
-git switch -c feat/<thing>    # never work on main
+cp .env.example .env                       # XAI_API_KEY, LANGFUSE_*, FACTORY_TEAMMATE
+cd backend && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000   # server
+cd frontend && pnpm install && pnpm dev                                           # board on :3000
+cd backend && uv run python -m bridge.run --teammate <you> --harness claude-code "<task>"   # a steerable agent
+cd backend && uv run python -m bridge.backfill --teammate <you> --since 12:00             # your earlier sessions
 ```
 
-Every agent reads `AGENTS.md`. Grok Build's terminal UI finds the skills through the `.grok/skills` symlink, and its desktop app reads `.claude/skills/` directly. Claude Code picks up `.claude/settings.json` automatically: permission guardrails, `HANDOFF.md` at session start, the guard hook, and the project skills.
+Checks: `cd backend && uv run ruff check . && uv run pytest -q` · `cd frontend && pnpm tsc --noEmit && pnpm lint && pnpm build`
 
-## Hackathon
+## How it works
 
-| | |
-|---|---|
-| Event facts, schedule, sponsors | `docs/research/2026-12-06-event-grok-build-vienna.md` |
-| How to win: clock, judging, demo | `docs/research/2026-12-06-hackathon-playbook.md` |
-| Sponsor tech and agent workflow | `docs/research/2026-12-06-sponsors/SYNTHESIS.md` |
+```text
+laptops: bridge wraps claude/codex ──events──▶ FastAPI server ──WS──▶ Next.js board (any laptop)
+         backfill reads session logs            scorers · grok · optimizer ──▶ GitHub PR to factory/
+```
+
+Details: [`SPEC.md` § 5](SPEC.md) and [ADR 0001](docs/adr/0001-stack-and-topology.md). Vocabulary: [`GLOSSARY.md`](GLOSSARY.md).
+
+## Honesty notes
+
+- The data is our own team's real agent sessions from today, redacted on each laptop before sending ([`backend/bridge/redact.py`](backend/bridge/redact.py)). Nothing is seeded or fictional.
+- Replay Mode exists only as a stage fallback and puts a REPLAY badge on every screen.
+- There is no authentication: it is a LAN demo on our own machines.
 
 ## Pre-existing work
 
-Before 12:00 on 18 Dec, only the repo setup existed: agent config, skills, hooks, CI and event research, copied from our prep repo [nmeskovski/grok-build-hackaton](https://github.com/nmeskovski/grok-build-hackaton). All product code is built during the event.
+Before 12:00 on 18 Dec, only the repo setup existed: agent instructions, skills, hooks, CI and event research, plus the context notes in [`docs/context/`](docs/context/). All product code was written during the event; `git log` shows when.
 
-## Layout
+## Team
 
-```text
-.claude/            settings, guard hook, subagents, skills (vendored + pinned in skills.lock)
-.grok/skills        symlink to .claude/skills for Grok Build's terminal UI
-docs/agents/        agent-facing conventions (skills, git, issue tracker, domain docs)
-docs/product/       current idea and open questions
-docs/research/      dated, cited research notes
-docs/deliverables/  demo script, backup video notes, README for judges
-docs/adr/           hard-to-reverse decisions
-scripts/            bootstrap, skill sync
-```
+Nikola M. (captain, server), Dime (bridge and scorers), Taskov (board UI and demo), Jakov (Grok and factory). How we work with our agents: [`AGENTS.md`](AGENTS.md), [`tasks/`](tasks/).
