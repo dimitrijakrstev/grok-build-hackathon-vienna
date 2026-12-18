@@ -6,7 +6,7 @@ Built at the Grok Build Hackathon Vienna (18 Dec 2026) for Imploa AI's "Beyond t
 
 A dev team where everyone runs coding agents in a private terminal has no idea who is doing what, where an agent is stuck, or which mistakes keep repeating. This board fixes that:
 
-- **See:** every teammate's agent runs (Claude Code, Codex, Antigravity, T3 Code, Grok Build, OpenCode) on one live board.
+- **See:** every teammate's Claude Code and Codex runs on one live board.
 - **Steer:** answer an agent's question or send a follow-up from any laptop. The agent continues on its owner's machine.
 - **Note:** pin a sticky note for the developer on a task, a run step or a diff line. It never goes into the agent's context.
 - **Improve:** scorers judge every run (three in code, two by `grok-4.7`). A Grok-4.7 agent finds the failure that recurs across the team, opens a real PR to `factory/`, and once it's applied the same mistake is **prevented** live.
@@ -28,7 +28,7 @@ A dev team where everyone runs coding agents in a private terminal has no idea w
 ```bash
 cp .env.example .env                       # XAI_API_KEY, LANGFUSE_*, FACTORY_TEAMMATE
 cd backend && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000   # server
-cd frontend && pnpm install && pnpm dev                                           # board on :3000
+cd frontend && pnpm install && NEXT_PUBLIC_API_URL=http://<server-ip>:8000 pnpm dev   # board on :3000
 cd backend && uv run python -m bridge.run --teammate <you> --harness claude-code "<task>"   # a steerable agent
 cd backend && uv run python -m bridge.backfill --teammate <you> --since 12:00             # your earlier sessions
 ```
@@ -55,6 +55,7 @@ Details: [`SPEC.md` § 5](SPEC.md) and [ADR 0001](docs/adr/0001-stack-and-topolo
 
 - The data is our own team's real agent sessions from today, redacted on each laptop before sending ([`backend/bridge/redact.py`](backend/bridge/redact.py)). Nothing is seeded or fictional.
 - Replay Mode exists only as a stage fallback and puts a REPLAY badge on every screen. The loader marks every recorded run as a view-only replay, and the server refuses changes ([`backend/app/replay.py`](backend/app/replay.py)).
+- Guardrails stop Claude Code only: Codex has no hook that runs before a tool call.
 - There is no authentication: it is a LAN demo on our own machines.
 
 ## Pre-existing work
