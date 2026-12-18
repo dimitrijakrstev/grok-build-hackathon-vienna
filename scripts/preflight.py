@@ -26,7 +26,7 @@ from websockets.asyncio.client import connect  # noqa: E402
 sys.path.insert(0, str(ROOT / "backend"))
 from app.replay import ReplayError, parse_recording  # noqa: E402
 from app.schemas import Snapshot, WsMessage  # noqa: E402
-from bridge.redact import redact_text  # noqa: E402
+from bridge.redact import is_secret_name, redact_text  # noqa: E402
 
 DEFAULT_REPLAY = ROOT / "data/replay/demo.jsonl"
 PRIVATE = {
@@ -50,6 +50,29 @@ def strings(value):
             yield from strings(item)
 
 
+def scan_line(line):
+    findings = set()
+
+    def inspect_fields(pairs):
+        for key, value in pairs:
+            if value and value != "[REDACTED:secret]" and is_secret_name(key):
+                findings.add("unredacted secret field")
+        return pairs  # Retain values hidden by duplicate keys.
+
+    try:
+        value = json.loads(
+            line.decode("utf-8"), object_pairs_hook=inspect_fields, parse_constant=reject_constant
+        )
+        text = "\0".join(strings(value))
+    except (ValueError, RecursionError):
+        findings.add("invalid JSON or UTF-8")
+        text = line.decode("utf-8", errors="replace")
+    findings.update(label for label, pattern in PRIVATE.items() if pattern.search(text))
+    if not findings and redact_text(text) != text:
+        findings.add("unredacted sensitive data")
+    return sorted(findings)
+
+
 def check_replay(path):
     try:
         raw = path.read_bytes()
@@ -59,19 +82,8 @@ def check_replay(path):
 
     failed = False
     for number, line in enumerate(raw.splitlines(), 1):
-        try:
-            # Keep every key and value, including any hidden by a duplicate key.
-            value = json.loads(line.decode("utf-8"), object_pairs_hook=list, parse_constant=reject_constant)
-            text = "\0".join(strings(value))
-        except (ValueError, RecursionError):
-            print(f"FAIL  line {number}: invalid JSON or UTF-8")
-            failed = True
-            text = line.decode("utf-8", errors="replace")
-        findings = [label for label, pattern in PRIVATE.items() if pattern.search(text)]
-        if not findings and redact_text(text) != text:
-            findings.append("unredacted sensitive data")
-        if findings:
-            print(f"FAIL  line {number}: possible {', '.join(findings)}")
+        if findings := scan_line(line):
+            print(f"FAIL  line {number}: {', '.join(findings)}")
             failed = True
     if failed:
         return 1

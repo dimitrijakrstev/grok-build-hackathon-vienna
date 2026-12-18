@@ -108,3 +108,14 @@ def test_scan_catches_hidden_duplicate_field_and_continues_after_corrupt_line(tm
     for i in (2, 3, 4):
         assert f"line {i}:" in result.stdout
     assert "hidden@" not in result.stdout + result.stderr
+
+
+def test_scan_checks_named_secrets_and_allows_redaction_markers(tmp_path):
+    path = tmp_path / "take.jsonl"
+    redacted = step("").replace('"output": [""]', '"api_key": "[REDACTED:secret]"')
+    leaked = step("", 2).replace('"output": [""]', r'"api\u005fkey": "synthetic-value"')
+    path.write_text("\n".join([header(), redacted, leaked]))
+    result = check(path)
+    assert result.returncode == 1
+    assert "line 3:" in result.stdout and "line 2:" not in result.stdout
+    assert "synthetic-value" not in result.stdout + result.stderr
