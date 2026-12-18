@@ -321,7 +321,7 @@ async def test_a_question_waits_for_the_answer_then_the_agent_continues(harness)
     await asyncio.sleep(0.5)  # longer than the idle timeout: a question waits for its answer
     assert not task.done()
 
-    await harness.steering.queue.put(BridgeCommand(type="answer", text="sqlite", by="nikola"))
+    await harness.steering.queue.put(BridgeCommand(id="cmd-1", type="answer", text="sqlite", by="nikola"))
     assert await asyncio.wait_for(task, 20) == 0
     assert server.kinds() == ["prompt", "assistant", "question", "answer", "assistant", "done"]
     assert server.of(EventKind.ANSWER)[0].text == "sqlite"
@@ -333,7 +333,7 @@ async def test_a_follow_up_after_done_starts_another_turn(harness):
     task = asyncio.create_task(bridge.run())
     server = harness.server
     await _until(lambda: server.of(EventKind.DONE))
-    await harness.steering.queue.put(BridgeCommand(type="follow_up", text="second", by="taskov"))
+    await harness.steering.queue.put(BridgeCommand(id="cmd-2", type="follow_up", text="second", by="taskov"))
     assert await asyncio.wait_for(task, 20) == 0
 
     assert server.kinds() == ["prompt", "assistant", "done", "follow_up", "assistant", "done"]
@@ -381,7 +381,7 @@ async def test_stop_from_the_board_ends_a_waiting_run(harness):
     bridge = harness.make("ask and wait")
     task = asyncio.create_task(bridge.run())
     await _until(lambda: harness.server.of(EventKind.QUESTION))
-    await harness.steering.queue.put(BridgeCommand(type="stop", by="nikola"))
+    await harness.steering.queue.put(BridgeCommand(id="cmd-3", type="stop", by="nikola"))
 
     assert await asyncio.wait_for(task, 20) == 0
     assert harness.server.kinds()[-1] == "done"

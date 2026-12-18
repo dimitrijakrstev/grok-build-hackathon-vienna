@@ -139,7 +139,7 @@ async def test_a_question_is_answered_through_exec_resume(codex):
     [question] = codex.server.of(EventKind.QUESTION)
     assert (question.text, question.args) == ("Which db?", {"options": ["sqlite", "postgres"]})
 
-    await codex.steering.queue.put(BridgeCommand(type="answer", text="sqlite", by="nikola"))
+    await codex.steering.queue.put(BridgeCommand(id="cmd-1", type="answer", text="sqlite", by="nikola"))
     assert await asyncio.wait_for(task, 20) == 0
 
     assert codex.server.kinds() == [
@@ -188,7 +188,9 @@ async def test_a_question_is_answered_through_exec_resume(codex):
 async def test_a_follow_up_during_a_turn_runs_right_after_it(codex):
     task = asyncio.create_task(codex.make("slow start").run())
     await _until(lambda: codex.server.of(EventKind.PROMPT))
-    await codex.steering.queue.put(BridgeCommand(type="follow_up", text="and then this", by="taskov"))
+    await codex.steering.queue.put(
+        BridgeCommand(id="cmd-2", type="follow_up", text="and then this", by="taskov")
+    )
     assert await asyncio.wait_for(task, 20) == 0
 
     assert codex.server.kinds() == [
@@ -216,7 +218,7 @@ async def test_stop_ends_a_running_turn(codex):
     task = asyncio.create_task(bridge.run())
     await _until(lambda: codex.server.of(EventKind.PROMPT))
     await asyncio.sleep(0.3)  # the fake codex is mid-turn
-    await codex.steering.queue.put(BridgeCommand(type="stop", by="nikola"))
+    await codex.steering.queue.put(BridgeCommand(id="cmd-3", type="stop", by="nikola"))
 
     assert await asyncio.wait_for(task, 20) == 0
     assert codex.server.kinds()[-1] == "done"
