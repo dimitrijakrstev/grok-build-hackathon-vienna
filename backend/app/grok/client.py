@@ -4,17 +4,18 @@
 - Langfuse tracing when LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY are set.
 - A hard spend cap: each call reserves its `max_usd` against GROK_SPEND_CAP_USD before it
   runs, and its output tokens are capped so it cannot cost more than `max_usd`.
-- A spend ledger in memory, persisted to data/spend.json so a restart keeps the total.
+- A spend ledger in memory, appended to data/spend.jsonl so a restart keeps the total.
   A call that was sent but whose cost we never learned is booked at its full `max_usd`.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import logging
 import math
 import os
-import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -22,6 +23,8 @@ from typing import Any, Literal
 import openai
 from dotenv import load_dotenv
 from pydantic import BaseModel
+
+log = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 load_dotenv(REPO_ROOT / ".env", override=False)
@@ -87,8 +90,10 @@ def cost_usd(model: str, tokens_in: int, tokens_cached: int, tokens_out: int) ->
 class Ledger:
     """Spend plus in-flight reservations against a cap.
 
-    With a `path`, every settled call is also written to that JSON file (atomic replace), and
-    the file is read back on start so a restart keeps the total.
+    With a `path`, every settled call is appended to that JSONL file, and the file is re-read
+    before each reservation: a restart keeps the total, and two processes in one checkout (the
+    server and a script) both count each other's calls. A call whose line could not be written
+    is still counted, from memory.
     """
 
     def __init__(self, path: Path | None, cap_usd: float) -> None:
@@ -97,15 +102,25 @@ class Ledger:
         self.reserved_usd = 0.0
         self._lock = asyncio.Lock()
         self.calls: list[dict[str, Any]] = []
-        if path is not None and path.exists():
-            self.calls = json.loads(path.read_text(encoding="utf-8")).get("calls", [])
+        self._unsaved: list[dict[str, Any]] = []
+        self._load()
 
     @property
     def spent_usd(self) -> float:
         return sum(c["cost_usd"] for c in self.calls)
 
+    def _load(self) -> None:
+        if self.path is None or not self.path.exists():
+            return
+        saved = []
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            with contextlib.suppress(json.JSONDecodeError):  # a line torn by a crash mid-write
+                saved.append(json.loads(line))
+        self.calls = [c for c in saved if isinstance(c, dict) and "cost_usd" in c] + self._unsaved
+
     async def reserve(self, usd: float) -> None:
         async with self._lock:
+            self._load()
             if self.spent_usd + self.reserved_usd + usd > self.cap_usd:
                 raise SpendCapReached(
                     f"spend ${self.spent_usd:.4f} + reserved ${self.reserved_usd:.4f} "
@@ -117,18 +132,19 @@ class Ledger:
         """Release a reservation and record what the call really cost (None: nothing was sent)."""
         async with self._lock:
             self.reserved_usd = max(0.0, self.reserved_usd - reserved_usd)
-            if entry is not None:
-                self.calls.append(entry)
-                if self.path is not None:
-                    self._write(self.path)
-
-    def _write(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"total_usd": round(self.spent_usd, 6), "cap_usd": self.cap_usd, "calls": self.calls}
-        fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=1)
-        os.replace(tmp, path)
+            if entry is None:
+                return
+            self.calls.append(entry)
+            if self.path is None:
+                return
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with self.path.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(entry) + "\n")
+            except OSError:
+                # Never turn a paid result into an error; keep counting the call from memory.
+                log.exception("could not write %s; the call is still counted", self.path)
+                self._unsaved.append(entry)
 
 
 _ledger: Ledger | None = None
@@ -139,7 +155,7 @@ def ledger() -> Ledger:
     global _ledger
     if _ledger is None:
         cap = float(os.environ.get("GROK_SPEND_CAP_USD", DEFAULT_CAP_USD))
-        _ledger = Ledger(REPO_ROOT / "data" / "spend.json", cap)
+        _ledger = Ledger(REPO_ROOT / "data" / "spend.jsonl", cap)
     return _ledger
 
 
@@ -171,10 +187,14 @@ def _sdk_client() -> Any:
 
 
 def _max_output_tokens(model: str, prompt: list[Any], prior_tokens: int, max_usd: float) -> int:
-    """Output tokens that fit in `max_usd` after the prompt, priced as if nothing were cached."""
+    """Output tokens that fit in `max_usd` after the prompt, priced as if nothing were cached.
+
+    ASCII is counted at CHARS_PER_TOKEN; every other character as a whole token (CJK is ~1).
+    """
     p_in, _, p_out = PRICES[model]
-    prompt_chars = sum(len(json.dumps(part, ensure_ascii=False, default=str)) for part in prompt)
-    prompt_tokens = math.ceil(prompt_chars / CHARS_PER_TOKEN) + prior_tokens
+    text = "".join(json.dumps(part, ensure_ascii=False, default=str) for part in prompt)
+    non_ascii = sum(1 for ch in text if ord(ch) > 127)
+    prompt_tokens = math.ceil((len(text) - non_ascii) / CHARS_PER_TOKEN) + non_ascii + prior_tokens
     factor = _factor(prompt_tokens)
     input_usd = prompt_tokens * p_in * factor / 1e6
     tokens = int((max_usd - input_usd) * 1e6 / (p_out * factor))
@@ -225,8 +245,9 @@ async def respond(
     parses `text` into its Pydantic type. `previous_response_id` continues a tool loop; pass the
     previous turn's tokens_in + tokens_out as `prior_tokens`, since xAI bills that context again.
 
-    Raises before sending (nothing booked): ValueError, BudgetTooSmall, SpendCapReached,
-    openai.APIStatusError (4xx, 429). After sending: GrokCallFailed, booked at `max_usd`.
+    Raises without booking: ValueError, BudgetTooSmall, SpendCapReached, RuntimeError (no key),
+    openai.APIStatusError for 4xx/429. Anything else after sending: GrokCallFailed, booked at
+    `max_usd`; a cancelled call is booked at `max_usd` too.
     """
     if model not in PRICES:
         raise ValueError(f"model {model!r} is not allowed; use grok-4.7 or grok-4.3")
@@ -249,15 +270,21 @@ async def respond(
     if langfuse_enabled():
         kwargs["name"] = purpose
 
+    sdk = _sdk_client()  # before reserving: a missing key is not a call
     book = ledger()
     await book.reserve(max_usd)
     entry: dict[str, Any] | None = None
     try:
         try:
-            response = await _sdk_client().responses.create(**kwargs)
+            response = await sdk.responses.create(**kwargs)
             result = _parse(model, response)
-        except (openai.APIConnectionError, openai.InternalServerError, ValueError, AttributeError) as exc:
-            # Sent, maybe billed, cost unknown (dropped connection, timeout, 5xx, unparseable reply).
+        except openai.APIStatusError as exc:
+            if exc.status_code < 500:
+                raise  # xAI refused the request (4xx, 429): not billed, not booked
+            entry = _entry(model, purpose, None, 0, 0, 0, max_usd, error=type(exc).__name__)
+            raise GrokCallFailed(f"{purpose} call failed after sending: {exc}", max_usd) from exc
+        except Exception as exc:
+            # Sent, maybe billed, cost unknown: dropped connection, timeout, unparseable reply.
             # APIConnectionError also covers a request that never left; overcounting is the safe side.
             entry = _entry(model, purpose, None, 0, 0, 0, max_usd, error=type(exc).__name__)
             raise GrokCallFailed(f"{purpose} call failed after sending: {exc}", max_usd) from exc
