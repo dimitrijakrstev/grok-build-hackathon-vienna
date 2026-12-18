@@ -1,0 +1,596 @@
+"use client";
+
+// The one client store. Holds the Snapshot from /ws, applies every WsMessage upsert
+// by id, and exposes the REST actions from SPEC.md section 5. Without
+// NEXT_PUBLIC_API_URL it runs on dev fixtures and says so in the UI.
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import type {
+  FactoryFile,
+  NewNote,
+  Proposal,
+  Question,
+  RunEvent,
+  Snapshot,
+  StickyNote,
+  Task,
+  TaskStatus,
+  WsMessage,
+} from "./contract";
+import { fixtureEvents, fixtureFactory, fixtureSnapshot } from "./fixtures";
+
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+export const USING_FIXTURES = API_URL === "";
+const TEAMMATE_STORAGE_KEY = "imploa-factory:teammate";
+
+function readStoredTeammate(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const v = window.localStorage.getItem(TEAMMATE_STORAGE_KEY);
+    return v && v.trim() ? v.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredTeammate(id: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (id) window.localStorage.setItem(TEAMMATE_STORAGE_KEY, id);
+    else window.localStorage.removeItem(TEAMMATE_STORAGE_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export type Connection = "fixtures" | "connecting" | "live" | "disconnected";
+
+interface State {
+  snapshot: Snapshot | null;
+  snapshotVersion: number;
+  events: Record<string, RunEvent[]>;
+}
+
+type Action =
+  | { type: "snapshot"; snapshot: Snapshot }
+  | { type: "upsert"; msg: WsMessage; onlyIfNew?: boolean }
+  | { type: "events"; events: RunEvent[] };
+
+const LISTS = {
+  task: "tasks",
+  run: "runs",
+  question: "questions",
+  note: "notes",
+  score: "scores",
+  cluster: "clusters",
+  proposal: "proposals",
+  presence: "teammates",
+} as const;
+
+function upsertById<T extends { id: string }>(list: T[], item: T): T[] {
+  const i = list.findIndex((x) => x.id === item.id);
+  if (i === -1) return [...list, item];
+  const next = list.slice();
+  next[i] = item;
+  return next;
+}
+
+function addEvents(map: Record<string, RunEvent[]>, incoming: RunEvent[]) {
+  const next = { ...map };
+  for (const e of incoming) {
+    const list = next[e.run_id] ?? [];
+    if (list.some((x) => x.seq === e.seq)) continue; // idempotent on (run_id, seq)
+    next[e.run_id] = [...list, e].sort((a, b) => a.seq - b.seq);
+  }
+  return next;
+}
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case "snapshot":
+      return { snapshot: action.snapshot, snapshotVersion: state.snapshotVersion + 1, events: {} };
+    case "events":
+      return { ...state, events: addEvents(state.events, action.events) };
+    case "upsert": {
+      const { msg } = action;
+      if (msg.type === "snapshot") {
+        // The server may have restarted with other state, so steps load again after each snapshot.
+        return {
+          snapshot: msg.data as unknown as Snapshot,
+          snapshotVersion: state.snapshotVersion + 1,
+          events: {},
+        };
+      }
+      if (msg.type === "event") return { ...state, events: addEvents(state.events, [msg.data as unknown as RunEvent]) };
+      if (!state.snapshot) return state;
+      if (msg.type === "spend") {
+        const usd = Number(msg.data.grok_spend_usd ?? msg.data.usd ?? state.snapshot.grok_spend_usd);
+        return { ...state, snapshot: { ...state.snapshot, grok_spend_usd: usd } };
+      }
+      const key = LISTS[msg.type];
+      const list = state.snapshot[key] as { id: string }[];
+      if (action.onlyIfNew && list.some((x) => x.id === msg.data.id)) return state;
+      return {
+        ...state,
+        snapshot: { ...state.snapshot, [key]: upsertById(list, msg.data as unknown as { id: string }) },
+      };
+    }
+  }
+}
+
+const noop = () => () => {};
+/** False during server render, true in the browser. */
+export function useIsClient() {
+  return useSyncExternalStore(
+    noop,
+    () => true,
+    () => false,
+  );
+}
+
+// ---------- toasts ----------
+
+export interface Toast {
+  id: number;
+  text: string;
+  tone: "info" | "error";
+}
+
+// ---------- context ----------
+
+interface FactoryApi {
+  snapshot: Snapshot | null;
+  snapshotVersion: number;
+  events: Record<string, RunEvent[]>;
+  connection: Connection;
+  me: string | null;
+  setMe: (id: string | null) => void;
+  pickerOpen: boolean;
+  setPickerOpen: (open: boolean) => void;
+  toasts: Toast[];
+  toast: (text: string, tone?: Toast["tone"]) => void;
+  createTask: (body: { title: string; description: string; assignee_id: string | null }) => Promise<boolean>;
+  patchTask: (id: string, body: { status?: TaskStatus; assignee_id?: string | null }) => Promise<void>;
+  answerQuestion: (q: Question, answer: string) => Promise<boolean>;
+  followUp: (runId: string, text: string) => Promise<boolean>;
+  addNote: (note: Omit<NewNote, "author_id">) => Promise<boolean>;
+  seeNote: (id: string) => Promise<void>;
+  runOptimizer: () => Promise<void>;
+  applyProposal: (id: string) => Promise<void>;
+  loadEvents: (runId: string) => void;
+  loadFactory: () => Promise<FactoryFile[]>;
+}
+
+const Ctx = createContext<FactoryApi | null>(null);
+
+let localId = 0;
+const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(localId++).toString(36)}`;
+const nowIso = () => new Date().toISOString();
+
+async function errorDetail(res: Response): Promise<string | null> {
+  try {
+    const data = (await res.json()) as { detail?: unknown };
+    if (typeof data?.detail === "string" && data.detail.trim()) return data.detail.trim();
+    if (Array.isArray(data?.detail)) {
+      const msgs = data.detail
+        .map((item) => (item && typeof item === "object" && "msg" in item ? String(item.msg) : ""))
+        .filter(Boolean);
+      if (msgs.length) return msgs.join("; ");
+    }
+  } catch {
+    /* response wasn't JSON */
+  }
+  return null;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(API_URL + path, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await errorDetail(res);
+    throw new Error(detail ?? `${method} ${path} failed (${res.status})`);
+  }
+  return (await res.json()) as T;
+}
+
+export function FactoryProvider({ children }: { children: ReactNode }) {
+  const [state, dispatch] = useReducer(reducer, {
+    snapshot: USING_FIXTURES ? fixtureSnapshot : null,
+    snapshotVersion: USING_FIXTURES ? 1 : 0,
+    events: USING_FIXTURES ? addEvents({}, fixtureEvents) : {},
+  });
+  const [connection, setConnection] = useState<Connection>(USING_FIXTURES ? "fixtures" : "connecting");
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [me, setMeState] = useState<string | null>(() => {
+    const stored = readStoredTeammate();
+    if (USING_FIXTURES && stored && !fixtureSnapshot.teammates.some((t) => t.id === stored)) {
+      writeStoredTeammate(null);
+      return null;
+    }
+    return stored;
+  });
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const stateRef = useRef(state);
+  const inFlightEventsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  const setMe = useCallback((id: string | null) => {
+    const next = id && id.trim() ? id.trim() : null;
+    writeStoredTeammate(next);
+    setMeState(next);
+  }, []);
+
+  const toast = useCallback((text: string, tone: Toast["tone"] = "info") => {
+    const id = ++localId;
+    setToasts((t) => [...t, { id, text, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
+  }, []);
+
+  const upsert = useCallback((type: WsMessage["type"], data: object, onlyIfNew = false) => {
+    dispatch({ type: "upsert", msg: { type, data: data as Record<string, unknown> }, onlyIfNew });
+  }, []);
+
+  // ---- WebSocket: snapshot, upserts, presence heartbeats, reconnect ----
+  useEffect(() => {
+    if (USING_FIXTURES) return;
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let retry = 0;
+    let beat: ReturnType<typeof setInterval> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const open = () => {
+      setConnection((c) => (c === "disconnected" ? c : "connecting")); // keep the banner while retrying
+      const query = me ? `?teammate=${encodeURIComponent(me)}` : "";
+      ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws${query}`);
+      ws.onopen = () => {
+        retry = 0;
+        setConnection("live");
+        if (me) {
+          beat = setInterval(() => {
+            if (ws?.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "heartbeat", teammate: me }));
+            }
+          }, 10_000);
+        }
+      };
+      ws.onmessage = (m) => {
+        try {
+          const msg = JSON.parse(String(m.data)) as WsMessage;
+          if (msg.type === "snapshot" && me) {
+            const snap = msg.data as unknown as Snapshot;
+            if (!snap.teammates.some((t) => t.id === me)) {
+              setMe(null);
+            }
+          }
+          dispatch({ type: "upsert", msg });
+        } catch {
+          /* ignore a frame that isn't JSON */
+        }
+      };
+      ws.onclose = (ev) => {
+        clearInterval(beat);
+        if (closed) return;
+        // 1008 means the server rejected an unknown ?teammate= id; clear it once instead of looping.
+        if (ev.code === 1008 && me) {
+          setMe(null);
+          return;
+        }
+        setConnection("disconnected");
+        timer = setTimeout(open, Math.min(5000, 500 * 2 ** retry++));
+      };
+    };
+    open();
+    return () => {
+      closed = true;
+      clearInterval(beat);
+      clearTimeout(timer);
+      ws?.close();
+    };
+  }, [me, setMe]);
+
+  // Stable so pages can call it from an effect. The Snapshot carries no events,
+  // so a browser that joins late or reconnects loads them here.
+  const loadEvents = useCallback((runId: string) => {
+    if (USING_FIXTURES || !runId) return;
+    if (inFlightEventsRef.current.has(runId)) return;
+    inFlightEventsRef.current.add(runId);
+    call<RunEvent[]>("GET", `/api/runs/${encodeURIComponent(runId)}/events`)
+      .then(
+        (events) => dispatch({ type: "events", events }),
+        () => {},
+      )
+      .finally(() => {
+        inFlightEventsRef.current.delete(runId);
+      });
+  }, []);
+
+  // After each snapshot, preload events for live and replayed runs so "Prevented" badges
+  // show even when the blocked event arrived before this browser connected.
+  useEffect(() => {
+    if (USING_FIXTURES || state.snapshotVersion === 0) return;
+    const snap = stateRef.current.snapshot;
+    if (!snap) return;
+    const liveIds = snap.runs.filter((r) => r.mode !== "backfill").map((r) => r.id);
+    if (liveIds.length === 0) return;
+
+    let cancelled = false;
+    const CONCURRENCY = 4;
+    let cursor = 0;
+
+    const worker = async () => {
+      while (!cancelled && cursor < liveIds.length) {
+        const runId = liveIds[cursor++];
+        if (inFlightEventsRef.current.has(runId)) continue;
+        inFlightEventsRef.current.add(runId);
+        try {
+          const events = await call<RunEvent[]>("GET", `/api/runs/${encodeURIComponent(runId)}/events`);
+          dispatch({ type: "events", events }); // also after a newer snapshot: that pass skipped this run
+        } catch {
+          /* ignore individual run event load failures */
+        } finally {
+          inFlightEventsRef.current.delete(runId);
+        }
+      }
+    };
+
+    const count = Math.min(CONCURRENCY, liveIds.length);
+    for (let i = 0; i < count; i++) void worker();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [state.snapshotVersion]);
+
+  const loadFactory = useCallback(async () => {
+    if (USING_FIXTURES) return fixtureFactory;
+    const res = await call<{ files: FactoryFile[] }>("GET", "/api/factory");
+    return res.files;
+  }, []);
+
+  const fail = useCallback((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"), [toast]);
+
+  const requireMe = useCallback((): string | null => {
+    if (me) return me;
+    setPickerOpen(true);
+    toast("Pick your teammate in the sidebar first", "error");
+    return null;
+  }, [me, toast]);
+
+  const api = useMemo<FactoryApi>(() => {
+    const snap = () => stateRef.current.snapshot;
+
+    return {
+      snapshot: state.snapshot,
+      snapshotVersion: state.snapshotVersion,
+      events: state.events,
+      connection,
+      me,
+      setMe,
+      pickerOpen,
+      setPickerOpen,
+      toasts,
+      toast,
+
+      async createTask(body) {
+        if (!USING_FIXTURES)
+          return await call<Task>("POST", "/api/tasks", body).then(
+            (t) => {
+              upsert("task", t, true);
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          );
+        upsert("task", {
+          id: newId("t"),
+          ...body,
+          run_id: null,
+          status: "up_next",
+          artifacts: [],
+          created_at: nowIso(),
+          updated_at: nowIso(),
+        } satisfies Task);
+        return true;
+      },
+
+      async patchTask(id, body) {
+        if (!USING_FIXTURES) return void (await call<Task>("PATCH", `/api/tasks/${id}`, body).then((t) => upsert("task", t), fail));
+        const t = snap()?.tasks.find((x) => x.id === id);
+        if (t) upsert("task", { ...t, ...body, updated_at: nowIso() });
+      },
+
+      async answerQuestion(q, answer) {
+        const actor = requireMe();
+        if (!actor) return false;
+        if (!USING_FIXTURES) {
+          return await call<Question>("POST", `/api/questions/${q.id}/answer`, { answer, by: actor }).then(
+            (x) => {
+              upsert("question", x);
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          );
+        }
+        // Fixture mode mimics what the server and bridge would broadcast.
+        const s = snap();
+        upsert("question", { ...q, status: "answered", answer, answered_by: actor, answered_at: nowIso() });
+        const run = s?.runs.find((r) => r.id === q.run_id);
+        const task = s?.tasks.find((t) => t.id === q.task_id);
+        if (run) upsert("run", { ...run, status: "running" });
+        if (task) upsert("task", { ...task, status: "in_progress", updated_at: nowIso() });
+        const seq = (stateRef.current.events[q.run_id]?.at(-1)?.seq ?? -1) + 1;
+        const base = { run_id: q.run_id, tool: null, args: { by: actor }, files: [], cost_usd: 0 };
+        upsert("event", { ...base, id: newId("e"), seq, ts: nowIso(), kind: "answer", text: answer } satisfies RunEvent);
+        setTimeout(
+          () =>
+            upsert("event", {
+              ...base,
+              args: null,
+              id: newId("e"),
+              seq: seq + 1,
+              ts: nowIso(),
+              kind: "assistant",
+              text: `Got it: ${answer}. Continuing.`,
+            } satisfies RunEvent),
+          1200,
+        );
+        return true;
+      },
+
+      async followUp(runId, text) {
+        const actor = requireMe();
+        if (!actor) return false;
+        if (!USING_FIXTURES) {
+          return await call("POST", `/api/runs/${runId}/follow_up`, { text, by: actor }).then(
+            () => {
+              toast("Sent to the agent");
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          );
+        }
+        const seq = (stateRef.current.events[runId]?.at(-1)?.seq ?? -1) + 1;
+        upsert("event", {
+          id: newId("e"),
+          run_id: runId,
+          seq,
+          ts: nowIso(),
+          kind: "follow_up",
+          text,
+          tool: null,
+          args: { by: actor },
+          files: [],
+          cost_usd: 0,
+        } satisfies RunEvent);
+        return true;
+      },
+
+      async addNote(note) {
+        const actor = requireMe();
+        if (!actor) return false;
+        const payload: NewNote = { ...note, author_id: actor };
+        if (!USING_FIXTURES) {
+          return await call<StickyNote>("POST", "/api/notes", payload).then(
+            (n) => {
+              upsert("note", n);
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          );
+        }
+        upsert("note", { ...payload, id: newId("n"), created_at: nowIso(), seen_at: null } satisfies StickyNote);
+        return true;
+      },
+
+      async seeNote(id) {
+        if (!USING_FIXTURES) return void (await call<StickyNote>("POST", `/api/notes/${id}/seen`).then((n) => upsert("note", n), fail));
+        const n = snap()?.notes.find((x) => x.id === id);
+        if (n) upsert("note", { ...n, seen_at: nowIso() });
+      },
+
+      async runOptimizer() {
+        if (!USING_FIXTURES) return void (await call<Proposal>("POST", "/api/optimizer/run").then((p) => upsert("proposal", p, true), fail));
+        const s = snap();
+        const cluster = s?.clusters[0];
+        if (!cluster) return toast("No failing runs to group yet");
+        const id = newId("p");
+        const draft: Proposal = {
+          id,
+          cluster_id: cluster.id,
+          title: "Drafting a fix…",
+          problem: "",
+          solution: "",
+          kind: "agent_md",
+          target_file: "factory/agents/implement/agent.md",
+          unified_diff: "",
+          branch: null,
+          pr_number: null,
+          pr_url: null,
+          status: "drafting",
+          grok_cost_usd: 0,
+          created_at: nowIso(),
+        };
+        upsert("proposal", draft);
+        setTimeout(() => {
+          upsert("proposal", {
+            ...draft,
+            title: "Read matching skills before editing",
+            problem: "Two runs wrote UI and server code without reading the skills that matched the files they touched.",
+            solution: "Make step 2 of the implement agent a hard requirement and name the skills folder.",
+            unified_diff: [
+              "--- a/factory/agents/implement/agent.md",
+              "+++ b/factory/agents/implement/agent.md",
+              "@@ -6,2 +6,3 @@",
+              " 1. Read AGENTS.md and the task file before editing anything.",
+              "-2. Read every skill whose description matches the files you touch.",
+              "+2. Before the first edit, list .claude/skills/ and read every skill whose",
+              "+   description matches the files you touch. Say which ones you read.",
+            ].join("\n"),
+            branch: `factory/fix-${id}`,
+            pr_number: 15,
+            pr_url: "https://github.com/dimitrijakrstev/grok-build-hackathon-vienna/pull/15",
+            status: "needs_review",
+            grok_cost_usd: 0.18,
+          } satisfies Proposal);
+        }, 2500);
+      },
+
+      async applyProposal(id) {
+        if (!USING_FIXTURES) return void (await call<Proposal>("POST", `/api/proposals/${id}/apply`).then((p) => upsert("proposal", p), fail));
+        const p = snap()?.proposals.find((x) => x.id === id);
+        if (p) upsert("proposal", { ...p, status: "applied" });
+      },
+
+      loadEvents,
+
+      loadFactory,
+    };
+  }, [state, connection, me, setMe, pickerOpen, toasts, toast, upsert, fail, requireMe, loadEvents, loadFactory]);
+
+  return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
+}
+
+export function useFactory() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("useFactory must be used inside FactoryProvider");
+  return v;
+}
+
+/** A clock that ticks every 15 s, for relative times. */
+export function useNow(every = 15_000) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(t);
+  }, [every]);
+  return now;
+}

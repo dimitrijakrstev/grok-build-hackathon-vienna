@@ -1,0 +1,129 @@
+"use client";
+
+import Link from "next/link";
+import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import { MessageCircleQuestion, MoreHorizontal } from "lucide-react";
+import type { Task } from "@/lib/contract";
+import { COLUMNS, ago } from "@/lib/format";
+import { useFactory, useNow } from "@/lib/useFactory";
+import { NoteCount, PinNoteButton } from "./notes";
+import { Avatar, HarnessBadge, ModeBadge, PreventedBadge, ScoreRing, useTeammate } from "./ui";
+
+export function TaskCard({
+  task,
+  onPointerDown,
+  floating,
+}: {
+  task: Task;
+  onPointerDown?: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  /** The copy that follows the cursor while dragging: no entry animation, no actions. */
+  floating?: boolean;
+}) {
+  const { snapshot, events, patchTask } = useFactory();
+  const now = useNow();
+  const [menu, setMenu] = useState(false);
+  const assignee = useTeammate(task.assignee_id);
+  const run = snapshot?.runs.find((r) => r.id === task.run_id);
+  const scores = snapshot?.scores.filter((s) => s.run_id === run?.id) ?? [];
+  const notes = snapshot?.notes.filter((n) => n.anchor.task_id === task.id || (run && n.anchor.run_id === run.id)) ?? [];
+  const question = snapshot?.questions.find((q) => q.status === "open" && (q.task_id === task.id || q.run_id === run?.id));
+  const prevented = !!run && (events[run.id] ?? []).some((e) => e.kind === "blocked");
+  const glow = task.status === "needs_input";
+  const liveRun = run?.mode === "live_bridge"; // the server keeps this card in its run's column
+
+  const body = (
+    <>
+      <div className="flex items-start gap-2.5">
+        <h3 className="min-w-0 flex-1 text-base leading-snug font-semibold">{task.title}</h3>
+        <Avatar teammate={assignee} size={30} />
+      </div>
+
+      {run ? (
+        <p className="mt-1.5 line-clamp-2 text-[15px] text-ink-2">{run.summary ?? <span className="text-ink-3">No summary yet</span>}</p>
+      ) : (
+        <p className="mt-1.5 text-[15px] text-ink-3">{task.description || (assignee ? "No run yet" : "Unassigned")}</p>
+      )}
+
+      {question && (
+        <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-bg px-3 py-2.5 text-[15px] text-[#6b3d00]">
+          <MessageCircleQuestion size={17} className="mt-0.5 shrink-0 text-amber" />
+          <span className="line-clamp-2">{question.prompt}</span>
+        </div>
+      )}
+
+      {run && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <ModeBadge run={run} />
+          <HarnessBadge harness={run.harness} />
+          {run.status === "failed" && <span className="badge border-red bg-red-bg text-red">Failed</span>}
+          {prevented && <PreventedBadge />}
+        </div>
+      )}
+
+      <div className="mt-3 flex items-center gap-2 border-t border-line pt-3 text-[15px] text-ink-3">
+        {run && <ScoreRing scores={scores} size={32} />}
+        <NoteCount notes={notes} />
+        <span className="flex-1" />
+        <span>{ago(task.updated_at, now)}</span>
+      </div>
+    </>
+  );
+
+  return (
+    <div
+      onPointerDown={onPointerDown}
+      onDragStart={(e) => e.preventDefault()}
+      className={`group card relative bg-card transition-shadow select-none hover:shadow-md ${onPointerDown ? "cursor-grab active:cursor-grabbing" : ""} ${
+        floating ? "shadow-2xl" : "rise"
+      } ${glow ? "glow" : ""}`}
+    >
+      {run ? (
+        <Link href={`/runs/${run.id}`} draggable={false} className="block p-4">
+          {body}
+        </Link>
+      ) : (
+        <div className="p-4">{body}</div>
+      )}
+      <div className={`${floating ? "hidden" : ""} absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100`}>
+        <PinNoteButton compact anchor={{ kind: "task", task_id: task.id, run_id: run?.id ?? null }} defaultFor={task.assignee_id} where="this task" />
+        <div className="relative">
+          <button className="icon-btn size-8 bg-card" title={liveRun ? "Reassign" : "Move or reassign"} onClick={() => setMenu((m) => !m)}>
+            <MoreHorizontal size={16} />
+          </button>
+          {menu && (
+            <div className="card absolute right-0 bottom-10 z-20 w-60 p-1.5 shadow-lg" onMouseLeave={() => setMenu(false)}>
+              {!liveRun && <p className="px-3 py-1.5 text-[15px] text-ink-3">Move to</p>}
+              {(liveRun ? [] : COLUMNS.filter((c) => c.status !== task.status)).map((c) => (
+                <button
+                  key={c.status}
+                  className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover"
+                  onClick={() => {
+                    patchTask(task.id, { status: c.status });
+                    setMenu(false);
+                  }}
+                >
+                  {c.label}
+                </button>
+              ))}
+              <p className={`px-3 pb-1.5 text-[15px] text-ink-3 ${liveRun ? "pt-1.5" : "mt-1 border-t border-line pt-2.5"}`}>Assign to</p>
+              {snapshot?.teammates
+                .filter((t) => t.id !== task.assignee_id)
+                .map((t) => (
+                  <button
+                    key={t.id}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[15px] hover:bg-hover"
+                    onClick={() => {
+                      patchTask(task.id, { assignee_id: t.id });
+                      setMenu(false);
+                    }}
+                  >
+                    <Avatar teammate={t} size={24} /> {t.name}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
