@@ -104,7 +104,15 @@ def fake_parse_line(line: str, run_id: str, seq_start: int) -> list[RunEvent]:
                 )
             elif block["type"] == "tool_use":
                 events.append(
-                    RunEvent(id="x", run_id=run_id, seq=0, ts=now, kind="tool_call", tool=block["name"])
+                    RunEvent(
+                        id="x",
+                        run_id=run_id,
+                        seq=0,
+                        ts=now,
+                        kind="tool_call",
+                        tool=block["name"],
+                        args=_fake_redact_args(block["input"]),
+                    )
                 )
     elif data.get("type") == "user":
         for block in data["message"]["content"]:
@@ -339,9 +347,14 @@ async def test_a_guardrail_block_becomes_a_blocked_event(harness):
 
     assert server.kinds() == ["prompt", "tool_call", "blocked", "tool_result", "assistant", "done"]
     [blocked] = server.of(EventKind.BLOCKED)
-    assert blocked.text == "Blocked by factory guardrail no-verify-bypass: Never skip git hooks."
-    assert blocked.tool == "Bash"
-    assert blocked.args == {"command": "git commit --no-verify -m wip"}
+    assert blocked.text == "no-verify-bypass: Never skip git hooks."
+    # Same tool and args as the call it stopped, so the scorers can pair them ("prevented").
+    [call] = server.of(EventKind.TOOL_CALL)
+    assert (
+        (blocked.tool, blocked.args)
+        == (call.tool, call.args)
+        == ("Bash", {"command": "git commit --no-verify -m wip"})
+    )
     [result] = server.of(EventKind.TOOL_RESULT)
     assert "Blocked by factory guardrail no-verify-bypass" in (result.text or "")
 

@@ -832,7 +832,8 @@ class Bridge:
                 continue
             tool_input = entry.get("tool_input")
             args = tool_input if isinstance(tool_input, dict) else {"input": tool_input}
-            message = f"Blocked by factory guardrail {entry.get('rule_id')}: {entry.get('message')}"
+            # `tool` and `args` match the stopped tool call, so the scorers can pair the two.
+            message = f"{entry.get('rule_id')}: {entry.get('message')}"
             self._emit(
                 EventKind.BLOCKED,
                 text=redact.redact_text(message),
