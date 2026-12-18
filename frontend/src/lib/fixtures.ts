@@ -23,10 +23,10 @@ const REPO = "dimitrijakrstev/grok-build-hackathon-vienna";
 const GH = `https://github.com/${REPO}`;
 
 const teammates: Teammate[] = [
-  { id: "nikola", name: "Nikola M.", role: "Captain, server", online: true, last_seen: ago(0) },
-  { id: "dime", name: "Dime", role: "Bridge and scorers", online: true, last_seen: ago(0) },
-  { id: "taskov", name: "Taskov", role: "Board UI and demo", online: true, last_seen: ago(0) },
-  { id: "jakov", name: "Jakov", role: "Grok and factory", online: false, last_seen: ago(12) },
+  { id: "nikola", name: "Nikola Meskovski", role: "Captain, server", online: true, last_seen: ago(0) },
+  { id: "dime", name: "Dimitrija Krstev", role: "Bridge and scorers", online: true, last_seen: ago(0) },
+  { id: "taskov", name: "Nikola Taskov", role: "Board UI and demo", online: true, last_seen: ago(0) },
+  { id: "jakov", name: "Jakov Velkovski", role: "Grok and factory", online: false, last_seen: ago(12) },
 ];
 
 function task(
@@ -143,7 +143,7 @@ const tool = (run_id: string, minAgo: number, name: string, files: string[], arg
 
 seqs = {};
 const events: RunEvent[] = [
-  // Dime's live bridge run, waiting on a question
+  // Dimitrija Krstev's live bridge run, waiting on a question
   ev("r-dime-2", 22, "prompt", "Wrap claude -p in stream-json mode and feed answers back on stdin. Follow tasks/02."),
   ev("r-dime-2", 21, "assistant", "I'll read the task file and the bridge contract first."),
   tool("r-dime-2", 21, "Read", ["tasks/02-dime-bridge-and-scorers.md"]),
@@ -158,7 +158,7 @@ const events: RunEvent[] = [
   ev("r-dime-2", 8, "assistant", "Events stream to the server and answers reach stdin. One decision before I go on."),
   ev("r-dime-2", 7, "question", "If the /ws/bridge socket drops mid-run, should the bridge pause the agent or keep it running and buffer answers?"),
 
-  // Taskov's live run
+  // Nikola Taskov's live run
   ev("r-taskov-1", 18, "prompt", "Build the Question card with quick replies and a free-text box. Follow tasks/03."),
   tool("r-taskov-1", 17, "Read", ["tasks/03-taskov-board-ui.md"]),
   tool("r-taskov-1", 17, "Read", ["GLOSSARY.md"]),
@@ -172,7 +172,7 @@ const events: RunEvent[] = [
   ev("r-taskov-1", 3, "assistant", "Raised the quick-reply buttons to 16px with a 44px touch height."),
   tool("r-taskov-1", 2, "Edit", ["frontend/src/components/QuestionCard.tsx"]),
 
-  // Jakov's guardrail run, with a block
+  // Jakov Velkovski's guardrail run, with a block
   ev("r-jakov-0", 115, "prompt", "Draft factory.yaml and guardrails.yaml from SPEC section 5."),
   tool("r-jakov-0", 112, "Write", ["factory/factory.yaml"]),
   tool("r-jakov-0", 108, "Write", ["factory/guardrails.yaml"]),
@@ -183,7 +183,7 @@ const events: RunEvent[] = [
   ev("r-jakov-0", 92, "artifact", "Opened PR #7", { args: { url: `${GH}/pull/7` } }),
   ev("r-jakov-0", 90, "done", "Factory definition and three guardrails drafted."),
 
-  // Dime's scorer run (backfill), reads .env
+  // Dimitrija Krstev's scorer run (backfill), reads .env
   ev("r-dime-1", 100, "prompt", "Write the three deterministic scorers with evidence excerpts."),
   tool("r-dime-1", 98, "Read", ["backend/app/schemas.py"]),
   tool("r-dime-1", 95, "Bash", [], { command: "cat .env" }),
@@ -309,7 +309,7 @@ const proposals: Proposal[] = [
     cluster_id: "c-env",
     title: "Block shell reads of .env, not only the Read tool",
     problem:
-      "Three runs from three teammates read .env when they needed a port or key. The existing guardrail only matches the Read tool, so `cat .env` in Bash slipped through in Dime's scorer run.",
+      "Three runs from three teammates read .env when they needed a port or key. The existing guardrail only matches the Read tool, so `cat .env` in Bash slipped through in Dimitrija Krstev's scorer run.",
     solution:
       "Extend the no-env-read guardrail to Bash commands that print .env, and tell agents to take values from .env.example or ask a human with a Question card.",
     kind: "guardrail",

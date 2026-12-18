@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Avatar, PageHead } from "@/components/ui";
+import { Avatar, Modal, PageHead } from "@/components/ui";
 import { ago, usd } from "@/lib/format";
+import { setProjectMember, useProjectAccess } from "@/lib/projectAccess";
+import { useProjects } from "@/lib/projects";
 import { USING_FIXTURES, apiUrl, useFactory, useNow } from "@/lib/useFactory";
 
 export default function AdminPage() {
@@ -11,8 +13,17 @@ export default function AdminPage() {
   const now = useNow();
   const [restarting, setRestarting] = useState(false);
   const [restartNote, setRestartNote] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [accessOpen, setAccessOpen] = useState(false);
+  const { projects } = useProjects();
+  const access = useProjectAccess();
+  const [accessProjectId, setAccessProjectId] = useState(projects[0]?.id ?? "");
   if (!snapshot) return null;
   const online = snapshot.teammates.filter((t) => t.online).length;
+  const q = query.trim().toLowerCase();
+  const visible = snapshot.teammates.filter((t) => !q || t.name.toLowerCase().includes(q) || t.role.toLowerCase().includes(q));
+  const accessProject = projects.find((project) => project.id === accessProjectId) ?? projects[0];
+  const granted = new Set(accessProject ? (access[accessProject.id] ?? []) : []);
   const restart = async () => {
     setRestarting(true);
     setRestartNote(null);
@@ -49,9 +60,18 @@ export default function AdminPage() {
           </section>
         )}
         <section className="card">
-          <h2 className="border-b border-line px-6 py-4 font-semibold">Team</h2>
+          <div className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-4">
+            <h2 className="font-semibold">Team</h2>
+            <input
+              className="field min-w-40 flex-1"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search"
+              aria-label="Search"
+            />
+          </div>
           <ul className="divide-y divide-line">
-            {snapshot.teammates.map((t) => (
+            {visible.map((t) => (
               <li key={t.id} className="flex items-center gap-4 px-6 py-3.5">
                 <span className="relative">
                   <Avatar teammate={t} size={38} />
@@ -66,6 +86,29 @@ export default function AdminPage() {
                 </span>
               </li>
             ))}
+          </ul>
+        </section>
+
+        <section className="card p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">Project access</h2>
+              <p className="text-[15px] text-ink-3">Choose which employees can open each project.</p>
+            </div>
+            <button className="btn btn-primary" type="button" onClick={() => setAccessOpen(true)}>
+              Manage access
+            </button>
+          </div>
+          <ul className="mt-4 divide-y divide-line">
+            {projects.map((project) => {
+              const count = (access[project.id] ?? []).length;
+              return (
+                <li key={project.id} className="flex items-center justify-between gap-3 py-2.5 text-[15px]">
+                  <span className="font-medium">{project.name}</span>
+                  <span className="text-ink-3">{count === 1 ? "1 employee" : `${count} employees`}</span>
+                </li>
+              );
+            })}
           </ul>
         </section>
 
@@ -90,6 +133,50 @@ export default function AdminPage() {
           </div>
         </section>
       </div>
+      {accessOpen && accessProject && (
+        <Modal title="Project access" onClose={() => setAccessOpen(false)} wide>
+          <div className="grid gap-4 sm:grid-cols-[13rem_1fr]">
+            <ul className="flex flex-col gap-1">
+              {projects.map((project) => (
+                <li key={project.id}>
+                  <button
+                    type="button"
+                    className={`w-full rounded-lg px-2.5 py-2 text-left text-[15px] hover:bg-hover ${project.id === accessProject.id ? "bg-hover font-semibold" : ""}`}
+                    onClick={() => setAccessProjectId(project.id)}
+                  >
+                    {project.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div>
+              <p className="mb-2 text-[15px] text-ink-3">Employees who can open {accessProject.name}</p>
+              <ul className="divide-y divide-line rounded-xl border border-line">
+                {snapshot.teammates.map((member) => {
+                  const allowed = granted.has(member.id);
+                  return (
+                    <li key={member.id}>
+                      <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5">
+                        <Avatar teammate={member} size={32} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{member.name}</span>
+                          <span className="block truncate text-[15px] text-ink-3">{member.role}</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={allowed}
+                          aria-label={`${allowed ? "Remove" : "Give"} ${member.name} access to ${accessProject.name}`}
+                          onChange={(e) => setProjectMember(accessProject.id, member.id, e.target.checked)}
+                        />
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }
