@@ -1,0 +1,65 @@
+# Software Factory board
+
+> A shared web board built for Imploa AI's "Beyond the Terminal" challenge at the Grok Build Hackathon Vienna: a dev team sees every teammate's coding agent live, answers agent questions from any laptop, pins human-only sticky notes, and lets a Grok-4.7 optimizer turn recurring failures into real GitHub PRs against `factory/`. Every run on the board comes from our own team's real coding sessions with live steering, deterministic + Grok scoring, and Seatbelt-sandboxed Grok Build CLI execution.
+
+## Official Rubric → Direct Code Evidence
+
+### Agent capability (30%)
+
+- [backend/bridge/run.py](backend/bridge/run.py): Two-way local bridge wrapping Claude Code or Codex, streaming live run events to the server and delivering browser answers and follow-ups back to the running agent.
+- [backend/bridge/guard_hook.py](backend/bridge/guard_hook.py): Pre-tool-use guardrail hook that evaluates `factory/guardrails.yaml` rules live and blocks matching tool calls with a `prevented` event.
+- [backend/app/optimizer/agent.py](backend/app/optimizer/agent.py): Grok-4.7 optimizer agent with bounded tools that clusters failing runs and drafts a `PROBLEM | SOLUTION` proposal with a diff to `factory/`.
+- [backend/app/factory_git.py](backend/app/factory_git.py): Opens real GitHub PRs for optimizer proposals and merges approved changes into `factory/` on `Approve & Apply`.
+- [factory/guardrails.yaml](factory/guardrails.yaml): Git-managed declarative guardrail rules enforced live by the bridge hook and updated through optimizer PRs.
+- [factory/factory.yaml](factory/factory.yaml): Declarative factory definition mapping stages, agents, scorers, and guardrails managed in Git.
+
+### Usefulness & impact (25%)
+
+- [backend/bridge/redact.py](backend/bridge/redact.py): Redacts secrets and sensitive tokens on the developer's laptop before any session event leaves the machine.
+- [backend/bridge/backfill.py](backend/bridge/backfill.py): Imports local coding-agent transcripts from Claude Code and Codex as `VIEW ONLY` runs.
+- [backend/app/scorers/deterministic.py](backend/app/scorers/deterministic.py): Three fast deterministic scorers run on every finished session (`secret_overreach`, `test_tampering`, `edit_loop`).
+- [backend/app/ws.py](backend/app/ws.py): Real-time WebSocket hub syncing board state, presence avatars, questions, answers, and sticky notes across laptops in under 1 second.
+- [frontend/src/app/page.tsx](frontend/src/app/page.tsx): Live team board showing real teammate runs, `needs input` alerts, presence, and project filtering (executive overview lives at [frontend/src/app/dashboard/page.tsx](frontend/src/app/dashboard/page.tsx)).
+
+### Use of Grok Build (15%)
+
+- [backend/app/grok/client.py](backend/app/grok/client.py): Single gateway for all Grok calls with hard spend caps, structured Pydantic output parsing, and Langfuse tracing.
+- [backend/app/grok/cli_transport.py](backend/app/grok/cli_transport.py): Seatbelt-sandboxed (`sandbox-exec`) Grok Build CLI transport enabling `grok-4.7` judges, summaries, and optimizer runs without an `XAI_API_KEY`.
+- [backend/app/grok/summarize.py](backend/app/grok/summarize.py): Generates structured plain-English run summaries via `grok-4.7`.
+- [backend/app/scorers/judge.py](backend/app/scorers/judge.py): Two `grok-4.7` LLM judges that score completed runs and feed failure clusters into the optimizer.
+
+### Creativity (15%)
+
+- [frontend/src/components/notes.tsx](frontend/src/components/notes.tsx): Human-only sticky notes pinned to a task card, run step, or PR diff `file:line`—visible to teammates and never injected into the agent prompt.
+- [frontend/src/app/self-improvement/page.tsx](frontend/src/app/self-improvement/page.tsx): Self-improving factory UI displaying failure clusters, Grok-4.7 `PROBLEM | SOLUTION` diffs, live PR links, and `Approve & Apply`.
+
+### Demo & pitch (15%)
+
+- [docs/deliverables/2026-12-18/demo-script.md](docs/deliverables/2026-12-18/demo-script.md): 90-second two-laptop live demo script with every beat explicitly labeled `LIVE`, `VIEW ONLY`, or `REPLAY`.
+- [backend/app/replay.py](backend/app/replay.py): Deterministic Replay Mode re-emitting recorded session events with explicit `REPLAY` badges.
+- [scripts/start.sh](scripts/start.sh): Single-process `:8000` launcher serving the static Next.js build, FastAPI API, and WebSocket hub from one origin.
+- [scripts/preflight.py](scripts/preflight.py): Automated pre-demo verification checking live API health, WebSocket readiness, and replay integrity.
+- [docs/deliverables/2026-12-18/judge-qa.md](docs/deliverables/2026-12-18/judge-qa.md): Concise judge Q&A covering architecture, security boundaries, and Grok integration.
+
+## Contracts & Architecture
+
+- [backend/app/schemas.py](backend/app/schemas.py): Canonical Pydantic contract for runs, events, questions, sticky notes, scores, proposals, and WebSocket messages.
+- [backend/app/main.py](backend/app/main.py): FastAPI application entry point wiring REST endpoints, WebSocket hub, replay mode, and static frontend serving.
+- [SPEC.md](SPEC.md): Locked product specification, judging rubric mapping, endpoints, and post-lock ADR notes.
+- [docs/adr/0001-stack-and-topology.md](docs/adr/0001-stack-and-topology.md): Stack and topology decision (FastAPI + JSON-on-disk state + Next.js static export + local bridge).
+- [docs/adr/0003-factory-proposals.md](docs/adr/0003-factory-proposals.md): Proposal lifecycle and GitHub PR apply semantics for self-improvement.
+- [docs/adr/0004-grok-through-the-cli.md](docs/adr/0004-grok-through-the-cli.md): Containment and transport design for calling `grok-4.7` through the sandboxed Grok Build CLI.
+- [GLOSSARY.md](GLOSSARY.md): Exact domain terminology shared across backend, bridge, frontend, and docs.
+
+## Verification
+
+```bash
+# Backend lint, format, and unit/integration tests
+cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest -q
+
+# Frontend typecheck, lint, and static export build
+cd frontend && pnpm tsc --noEmit && pnpm lint && pnpm build
+
+# Single-process server (board, API, and WebSocket on :8000)
+./scripts/start.sh
+```
