@@ -14,7 +14,7 @@ Win the Grok Build Hackathon Vienna (Fri 18 Dec 2026) with the **Software Factor
   - Nikola, task 06 (own session): the live server on `:8000`, the README, the demo script and the merges.
   - Nikola, task 07 (next fresh session): Grok through the CLI.
   - Dime, task 05: server hardening. Owns the server files until the freeze. Open: #34, and the false positives in `backend/app/scorers/deterministic.py`.
-  - Taskov: UI issues #11 to #14 and #28. Check each against the merged UI first.
+  - Taskov: no open issues. Test the merged board and branch from `main` for fixes.
   - Jakov: `c13f233` and #27 are on `main` through #29, so branch from `main` for new work.
 
 ## Next
