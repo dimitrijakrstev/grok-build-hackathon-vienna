@@ -11,7 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Model(BaseModel):
@@ -142,7 +142,7 @@ class Question(Model):
 
 
 class NoteAnchor(Model):
-    """Where a sticky note is pinned. Exactly the fields for its kind are set."""
+    """Where a sticky note is pinned. The fields its kind needs must be set."""
 
     kind: Literal["task", "run_step", "diff_line"]
     task_id: Id | None = None
@@ -151,6 +151,18 @@ class NoteAnchor(Model):
     file: str | None = None  # diff_line
     line: int | None = Field(default=None, ge=1)  # diff_line
     pr_url: str | None = None  # diff_line
+
+    @model_validator(mode="after")
+    def _has_fields_for_kind(self) -> NoteAnchor:
+        required = {
+            "task": {"task_id": self.task_id},
+            "run_step": {"run_id": self.run_id, "event_id": self.event_id},
+            "diff_line": {"file": self.file, "line": self.line},
+        }[self.kind]
+        missing = [name for name, value in required.items() if value is None]
+        if missing:
+            raise ValueError(f"a {self.kind} anchor needs {', '.join(missing)}")
+        return self
 
 
 class StickyNote(Model):
@@ -232,7 +244,11 @@ class Snapshot(Model):
 
 
 class WsMessage(Model):
-    """Server -> browser broadcast. `data` is the full upserted object."""
+    """Server -> browser broadcast. `data` is the full upserted object.
+
+    Two types carry something else: `presence` is a `Teammate`, and `spend` is
+    `{"grok_spend_usd": float}`.
+    """
 
     type: Literal[
         "snapshot",
@@ -257,3 +273,51 @@ class BridgeCommand(Model):
     text: str = ""
     question_id: Id | None = None
     by: Id | None = None
+
+
+# --- REST request and response bodies (SPEC.md section 5) ---
+
+
+class TaskCreate(Model):
+    title: str = Field(min_length=1, max_length=300)
+    description: str = ""
+    assignee_id: Id | None = None
+
+
+class TaskPatch(Model):
+    """Only the fields present in the request body change."""
+
+    status: TaskStatus | None = None
+    assignee_id: Id | None = None
+    run_id: Id | None = None
+
+
+class EventsAccepted(Model):
+    accepted: int = Field(ge=0)  # new events; duplicates by (run_id, seq) are not counted
+
+
+class FollowUpRequest(Model):
+    text: str = Field(min_length=1, max_length=8000)
+    by: Id
+
+
+class AnswerRequest(Model):
+    answer: str = Field(min_length=1, max_length=8000)
+    by: Id
+
+
+class NoteCreate(Model):
+    author_id: Id
+    for_teammate_id: Id
+    anchor: NoteAnchor
+    body: str = Field(min_length=1, max_length=2000)
+
+
+class FactoryFile(Model):
+    path: str  # relative to the repo root, e.g. "factory/guardrails.yaml"
+    content: str
+    github_url: str
+
+
+class FactoryFiles(Model):
+    files: list[FactoryFile]
