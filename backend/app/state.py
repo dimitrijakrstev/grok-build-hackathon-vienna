@@ -80,6 +80,8 @@ HUMAN_KINDS = {EventKind.PROMPT, EventKind.ANSWER, EventKind.FOLLOW_UP}
 # What an agent only does once a human message reached it. Not DONE: it can belong to the turn before.
 ACTED_KINDS = HUMAN_KINDS | {EventKind.ASSISTANT, EventKind.TOOL_CALL}
 STEERABLE_HARNESSES = {Harness.CLAUDE_CODE, Harness.CODEX}
+# What settles a question whose bridge exited first; the bridge sends the same on a clean exit.
+EXITED_ANSWER = "(server) The session ended before this was answered."
 
 
 class NotFound(Exception):
@@ -212,11 +214,13 @@ class Store:
             _get(self.teammates, changes["assignee_id"], "teammate")
         run_id = changes.get("run_id", task.run_id)
         linked = self.run(run_id) if run_id is not None else None
+        live = linked is not None and linked.mode is RunMode.LIVE_BRIDGE
         if run_id != task.run_id:
             self._relink(task, linked)
-            if linked is None and task.status is TaskStatus.NEEDS_INPUT:
+            if not live and task.status is TaskStatus.NEEDS_INPUT:
+                # Only a live run can ask a question, so nothing would ever take the card off.
                 changes.setdefault("status", TaskStatus.UP_NEXT)
-        if linked is not None and linked.mode is RunMode.LIVE_BRIDGE:
+        if linked is not None and live:
             changes["status"] = TASK_STATUS_FOR_RUN[linked.status]
         task = task.model_copy(update={**changes, "updated_at": now()})
         self._put(self.tasks, "task", task)
@@ -256,14 +260,24 @@ class Store:
             # A bridge may re-post its run with new token counts. It can finish a running run
             # that way, but it can't hide a failure or an open question that its events reported.
             live = run.mode is RunMode.LIVE_BRIDGE
-            stale_status = live and existing.status is not RunStatus.RUNNING
-            waiting = live and existing.status is RunStatus.NEEDS_INPUT
+            known = existing.status
+            if live and run.ended_at is not None:
+                # Its last post: the bridge exited, so no answer can reach the agent any more.
+                # Settle what still waits, as the bridge itself does on a clean exit.
+                for question in self._open_questions(run.id):
+                    self._close_question(question, EXITED_ANSWER, by=None, at=run.ended_at)
+                if known is RunStatus.NEEDS_INPUT:
+                    known = RunStatus.RUNNING  # so it finishes like a running run
+                if run.status is RunStatus.NEEDS_INPUT:
+                    run = run.model_copy(update={"status": RunStatus.DONE})
+            stale_status = live and known is not RunStatus.RUNNING
+            waiting = live and known is RunStatus.NEEDS_INPUT
             run = run.model_copy(
                 update={
                     "summary": run.summary or existing.summary,
                     # The bridge keeps its original task ID even after a board move.
                     "task_id": existing.task_id if live else run.task_id or existing.task_id,
-                    "status": existing.status if stale_status else run.status,
+                    "status": known if stale_status else run.status,
                     "ended_at": None if waiting else run.ended_at or existing.ended_at,
                 }
             )
