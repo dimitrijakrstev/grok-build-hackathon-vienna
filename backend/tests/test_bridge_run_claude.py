@@ -425,6 +425,34 @@ async def test_a_parser_bug_never_stops_the_run(harness):
     assert harness.server.kinds() == ["prompt", "done"]
 
 
+async def test_a_broken_steering_link_does_not_stop_the_run(harness):
+    bridge = harness.make("hi")
+
+    async def broken(run_id: str):
+        raise RuntimeError("bad url")
+        yield  # pragma: no cover
+
+    bridge.commands = broken
+    assert await asyncio.wait_for(bridge.run(), 20) == 0
+    assert harness.server.kinds() == ["prompt", "assistant", "done"]
+
+
+async def test_a_garbled_server_reply_drops_that_update_only(harness):
+    real = harness.server.handler
+    garbled = {"left": 1}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/events") and garbled["left"]:
+            garbled["left"] -= 1
+            real(request)
+            return httpx.Response(200, text="<html>proxy</html>")
+        return real(request)
+
+    harness.server.handler = handler
+    assert await asyncio.wait_for(harness.make("hi").run(), 20) == 0
+    assert harness.server.kinds() == ["prompt", "assistant", "done"]
+
+
 async def test_the_server_down_mid_run_does_not_lose_events(harness, monkeypatch):
     from bridge import client
 

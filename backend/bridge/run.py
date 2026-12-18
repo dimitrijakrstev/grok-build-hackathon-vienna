@@ -705,6 +705,9 @@ class ServerSink:
                     log.warning(
                         "server unreachable (%s); retrying in %.1fs", type(error).__name__, SINK_RETRY_S
                     )
+                except Exception as error:  # e.g. a reply that isn't the JSON we expect
+                    log.error("unexpected reply from the server, dropping an update: %r", error)
+                    break
                 await asyncio.sleep(SINK_RETRY_S)
 
     async def close(self) -> None:
@@ -827,8 +830,11 @@ class Bridge:
     # -- the loop --
 
     async def _pump_commands(self, source: CommandSource) -> None:
-        async for command in source(self.run_model.id):
-            await self.inbox.put(Command(command))
+        try:
+            async for command in source(self.run_model.id):
+                await self.inbox.put(Command(command))
+        except Exception as error:
+            log.error("lost the steering link; the board can't reach this agent: %r", error)
 
     def _timeout(self) -> float | None:
         if self.closing or self.stop_reason is not None:
