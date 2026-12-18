@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import Image from "next/image";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { Harness, Run, ScoreResult, Teammate } from "@/lib/contract";
@@ -25,15 +26,30 @@ export function Avatar({
   size = 32,
   ring,
 }: {
-  teammate: Pick<Teammate, "id" | "name"> | undefined;
+  teammate: (Pick<Teammate, "id" | "name"> & { avatar?: string }) | undefined;
   size?: number;
   ring?: boolean;
 }) {
+  const [broken, setBroken] = useState(false);
   if (!teammate) return null;
+  const ringCls = ring ? "ring-2 ring-card" : "";
+  if (teammate.avatar && !broken)
+    return (
+      <Image
+        src={teammate.avatar}
+        alt={teammate.name}
+        title={teammate.name}
+        width={size}
+        height={size}
+        onError={() => setBroken(true)}
+        className={`shrink-0 rounded-full object-cover ${ringCls}`}
+        style={{ width: size, height: size }}
+      />
+    );
   return (
     <span
       title={teammate.name}
-      className={`inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ring ? "ring-2 ring-card" : ""}`}
+      className={`inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ringCls}`}
       style={{ width: size, height: size, background: tile(teammate.id), fontSize: Math.max(15, size * 0.4) }}
     >
       {initials(teammate.name).slice(0, size < 38 ? 1 : 2)}
@@ -41,7 +57,7 @@ export function Avatar({
   );
 }
 
-export function useTeammate(id: string | null | undefined): Pick<Teammate, "id" | "name" | "role"> | undefined {
+export function useTeammate(id: string | null | undefined): (Pick<Teammate, "id" | "name" | "role"> & { avatar?: string }) | undefined {
   const { snapshot } = useFactory();
   if (id === CURRENT_USER.id) return CURRENT_USER;
   return snapshot?.teammates.find((t) => t.id === id);
