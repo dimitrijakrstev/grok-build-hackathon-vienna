@@ -2,12 +2,28 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
+from fastapi import APIRouter, FastAPI
+
+from app.replay import playback_session, restart
 from app.routes.deps import ChangesState, Server
 from app.schemas import AnswerRequest, NoteCreate, Question, Snapshot, StickyNote, Task, TaskCreate, TaskPatch
 
-router = APIRouter(prefix="/api", tags=["board"])
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async with playback_session(app.state.services.store):
+        yield
+
+
+router = APIRouter(prefix="/api", tags=["board"], lifespan=_lifespan)
+
+
+@router.post("/replay/restart")
+async def restart_replay(server: Server) -> Snapshot:
+    return restart(server.store, server.hub.publish)
 
 
 @router.get("/snapshot")
