@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, ExternalLink, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, ExternalLink, EyeOff, ShieldCheck } from "lucide-react";
 import type { Question, Run, RunEvent, StickyNote } from "@/lib/contract";
 import { clock, describeTool, toSteps, toolSummary, type Step } from "@/lib/format";
 import { NoteCard, PinNoteButton } from "./notes";
@@ -34,7 +34,7 @@ export function StepList({
         const pinned = notes.filter((n) => n.anchor.kind === "run_step" && n.anchor.event_id && ids.includes(n.anchor.event_id));
         const q = step.kind === "event" && step.event.kind === "question" ? questionFor(step.event) : undefined;
         return (
-          <li key={key} id={`step-${key}`} className="group/step relative scroll-mt-24 rounded-xl px-3 py-2 target:bg-hover has-[:target]:bg-hover hover:bg-[#fcfcfc]">
+          <li key={key} id={`step-${key}`} className="group/step relative scroll-mt-24 rounded-xl px-3 py-2 target:bg-blue-bg target:ring-1 target:ring-blue-line has-[:target]:bg-blue-bg has-[:target]:ring-1 has-[:target]:ring-blue-line hover:bg-hover/60">
             {/* Evidence can point at any step inside a collapsed group. */}
             {ids.slice(1).map((id) => (
               <span key={id} id={`step-${id}`} className="absolute top-0 scroll-mt-24" />
@@ -44,12 +44,15 @@ export function StepList({
                 <StepBody step={step} run={run} question={q} />
               </div>
               <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/step:opacity-100 focus-within:opacity-100">
-                <span className="text-[15px] text-ink-3">{clock(step.kind === "event" ? step.event.ts : step.events[0].ts)}</span>
+                <span className="text-[15px] text-ink-3 tabular-nums">{clock(step.kind === "event" ? step.event.ts : step.events[0].ts)}</span>
                 <PinNoteButton compact anchor={{ kind: "run_step", run_id: run.id, event_id: key }} defaultFor={run.teammate_id} where="this step" />
               </div>
             </div>
             {pinned.length > 0 && (
-              <div className="mt-2 flex flex-col gap-2">
+              <div className="mt-3 flex flex-col gap-2">
+                <p className="flex items-center gap-1.5 text-[15px] font-medium text-ink-3">
+                  <EyeOff size={15} aria-hidden /> Private note for engineer — never sent to AI
+                </p>
                 {pinned.map((n) => (
                   <NoteCard key={n.id} note={n} />
                 ))}
@@ -72,11 +75,11 @@ function StepBody({ step, run, question }: { step: Step; run: Run; question?: Qu
   const e = step.event;
   switch (e.kind) {
     case "prompt":
-      return <Human label="Prompt" by={(e.args?.by as string) ?? run.teammate_id} text={e.text} />;
+      return <Human label="Request" by={(e.args?.by as string) ?? run.teammate_id} text={e.text} />;
     case "follow_up":
-      return <Human label="Follow-up" by={(e.args?.by as string) ?? null} text={e.text} />;
+      return <Human label="New message" by={(e.args?.by as string) ?? null} text={e.text} />;
     case "answer":
-      return <Human label="Answer" by={(e.args?.by as string) ?? null} text={e.text} />;
+      return <Human label="Team answer" by={(e.args?.by as string) ?? null} text={e.text} />;
     case "assistant":
       return <p className="text-base leading-relaxed whitespace-pre-wrap text-ink">{e.text}</p>;
     case "question":
@@ -89,25 +92,29 @@ function StepBody({ step, run, question }: { step: Step; run: Run; question?: Qu
       );
     case "blocked":
       return (
-        <div className="flex items-start gap-2.5 rounded-xl border border-green/30 bg-green-bg px-3.5 py-2.5 text-green">
-          <ShieldCheck size={19} className="mt-0.5 shrink-0" />
-          <div>
-            <p className="font-semibold">Prevented by a guardrail</p>
-            <p className="text-[15px] text-[#14532d]">{e.text}</p>
+        <div className="flex items-start gap-3.5 rounded-2xl border-2 border-green bg-green-bg px-5 py-4">
+          <ShieldCheck size={28} className="mt-0.5 shrink-0 text-green" aria-hidden />
+          <div className="min-w-0">
+            <p className="text-lg font-semibold text-green">Blocked before damage</p>
+            <p className="text-[15px] text-ink-2">A safety rule stopped this action before it ran.</p>
+            {e.text && <p className="mt-1.5 text-base break-words text-diff-add">{e.text}</p>}
           </div>
         </div>
       );
     case "error":
       return (
-        <div className="flex items-start gap-2.5 rounded-xl bg-red-bg px-3.5 py-2.5 text-red">
-          <AlertTriangle size={19} className="mt-0.5 shrink-0" />
-          <p className="text-base">{e.text}</p>
+        <div className="flex items-start gap-2.5 rounded-xl border border-red-line bg-red-bg px-3.5 py-2.5">
+          <AlertTriangle size={19} className="mt-0.5 shrink-0 text-red" aria-hidden />
+          <div className="min-w-0">
+            <p className="font-semibold text-red">Something went wrong</p>
+            <p className="text-base break-words text-ink-2">{e.text}</p>
+          </div>
         </div>
       );
     case "done":
       return (
         <p className="flex items-center gap-2 font-semibold text-green">
-          <CheckCircle2 size={19} /> Done{e.text ? <span className="font-normal text-ink-2">· {e.text}</span> : null}
+          <CheckCircle2 size={19} /> Finished{e.text ? <span className="font-normal text-ink-2">· {e.text}</span> : null}
         </p>
       );
     case "artifact": {
