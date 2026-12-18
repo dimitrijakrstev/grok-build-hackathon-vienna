@@ -114,9 +114,7 @@ def test_outside_paths_are_rejected_before_accessing_a_remote(tmp_path):
 
 
 def test_live_card_tracks_open_questions_through_each_turn():
-    # Error precedence while waiting is tracked separately in #8.
-    kinds = [kind for kind in EventKind if kind != EventKind.ERROR]
-    for turn in product(kinds, repeat=3):
+    for turn in product(EventKind, repeat=3):
         store = board()
         for event in stream(turn):
             store.add_events("r", [event])

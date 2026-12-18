@@ -12,7 +12,7 @@ import yaml
 from app.grok import client
 from app.grok.client import GrokResult, ToolCall
 from app.optimizer import OptimizerFailed, clusters, run_optimizer
-from app.optimizer.agent import MAX_TURNS, validate_factory_file
+from app.optimizer.agent import MAX_TURNS, TURN_MAX_USD, validate_factory_file
 from app.schemas import EventKind, Evidence, Harness, Run, RunEvent, RunMode, RunStatus, ScoreResult
 
 REPO_FACTORY = Path(__file__).resolve().parents[2] / "factory"
@@ -166,7 +166,8 @@ async def test_optimizer_reads_runs_then_proposes_a_guardrail_diff_that_applies(
     assert second["previous_response_id"] == "resp-1" and second["prior_tokens"] == 2300
     assert "run-1" in second["input"][0]["output"]
     assert all(c["model"] == "grok-4.7" for c in fake.calls)
-    assert sum(c["max_usd"] for c in fake.calls) <= 0.50
+    assert all(c["max_usd"] <= TURN_MAX_USD for c in fake.calls)
+    assert proposal.grok_cost_usd <= 0.50
 
 
 async def test_invalid_proposal_is_sent_back_as_an_error_and_the_model_can_retry(monkeypatch, factory):
@@ -217,6 +218,11 @@ def test_agent_md_change_must_keep_front_matter():
         ("guardrail", "factory/guardrails.yaml", "- id: x\n  tool: Bash\n"),  # forgot `rules:`
         ("guardrail", "factory/guardrails.yaml", "just a string\n"),
         ("guardrail", "factory/guardrails.yaml", "rules:\n  - just a string\n"),
+        (
+            "guardrail",
+            "factory/guardrails.yaml",
+            "rules:\n  - id: [a]\n    tool: Bash\n    pattern: x\n    message: m\n",
+        ),
         ("agent_md", "factory/agents/implementation/agent.md", "---\njust a string\n---\nbody\n"),
     ],
 )
@@ -250,4 +256,35 @@ async def test_context_outgrowing_the_budget_ends_in_optimizer_failed(monkeypatc
 
     monkeypatch.setattr(client, "respond", too_big)
     with pytest.raises(OptimizerFailed):
+        await run_optimizer(RUNS, EVENTS, SCORES, factory / "factory")
+
+
+async def test_spend_is_clamped_to_the_run_budget_and_the_reason_is_reported(monkeypatch, factory):
+    async def pricey(model, input, tools=None, **kwargs):
+        pricey.max_usd.append(kwargs["max_usd"])
+        return GrokResult(
+            model=model,
+            response_id=f"r{len(pricey.max_usd)}",
+            text="thinking",
+            tool_calls=[],
+            tokens_in=10,
+            tokens_cached=0,
+            tokens_out=10,
+            cost_usd=kwargs["max_usd"],  # every turn costs its whole budget
+        )
+
+    pricey.max_usd = []
+    monkeypatch.setattr(client, "respond", pricey)
+    with pytest.raises(OptimizerFailed, match="budget"):
+        await run_optimizer(RUNS, EVENTS, SCORES, factory / "factory")
+    assert pricey.max_usd == pytest.approx([0.15, 0.15, 0.15, 0.05])
+    assert sum(pricey.max_usd) <= 0.50
+
+
+async def test_a_turn_that_fails_after_sending_ends_the_run(monkeypatch, factory):
+    async def failed(*args, **kwargs):
+        raise client.GrokCallFailed("connection dropped", 0.15)
+
+    monkeypatch.setattr(client, "respond", failed)
+    with pytest.raises(OptimizerFailed, match="turn 1 failed"):
         await run_optimizer(RUNS, EVENTS, SCORES, factory / "factory")

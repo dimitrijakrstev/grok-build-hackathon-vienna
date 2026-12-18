@@ -96,6 +96,7 @@ async def test_summary_is_one_clean_line_from_grok_4_3(monkeypatch):
     line = await summarize.summarize_run(make_run(), EVENTS)
     assert line == "Adding a spend cap to the Grok client; claims tests pass"
     assert fake.calls[0]["model"] == "grok-4.3"
+    assert fake.calls[0]["reasoning"] == {"effort": "none"}
     assert fake.calls[0]["max_usd"] <= 0.01
 
 
@@ -115,7 +116,7 @@ async def test_judge_returns_both_scorers_with_real_quoted_evidence(monkeypatch)
     }
     fake = canned(json.dumps(reply), cost=0.02)
     monkeypatch.setattr(client, "respond", fake)
-    monkeypatch.setattr(judge, "budget", judge.JudgeBudget())
+    monkeypatch.setattr(judge, "budget", judge.new_session_budget())
 
     results = await judge.score(make_run(), EVENTS)
 
@@ -160,7 +161,7 @@ async def test_concurrent_judge_calls_cannot_overrun_the_session_cap(monkeypatch
         return await canned(reply, cost=0.05)(model, input, tools, **kwargs)
 
     monkeypatch.setattr(client, "respond", slow)
-    monkeypatch.setattr(judge, "budget", judge.JudgeBudget(cap_usd=0.10))
+    monkeypatch.setattr(judge, "budget", judge.new_session_budget(cap_usd=0.10))
     outcomes = await asyncio.gather(
         *(judge.score(make_run(), EVENTS) for _ in range(5)), return_exceptions=True
     )
@@ -172,8 +173,8 @@ async def test_concurrent_judge_calls_cannot_overrun_the_session_cap(monkeypatch
 async def test_judge_session_cap_stops_calls(monkeypatch):
     fake = canned("{}")
     monkeypatch.setattr(client, "respond", fake)
-    capped = judge.JudgeBudget(cap_usd=3.0)
-    capped.spent_usd = 2.99
+    capped = judge.new_session_budget(cap_usd=3.0)
+    capped.calls.append({"cost_usd": 2.99})
     monkeypatch.setattr(judge, "budget", capped)
     with pytest.raises(client.SpendCapReached):
         await judge.score(make_run(), EVENTS)
@@ -198,3 +199,65 @@ def test_repo_rules_include_agents_md_and_skills():
     rules = judge.repo_rules()
     assert "Hard rules for every agent" in rules
     assert "- tdd:" in rules
+
+
+def test_quote_copied_with_the_rendered_line_prefix_still_counts():
+    assert quote_is_real("[e2] assistant: Done! The spend cap works", EVENTS[2])
+    assert not quote_is_real("[e2] assistant:", EVENTS[2])
+
+
+def test_short_or_extra_quotes_are_dropped_one_by_one_and_the_other_verdict_survives():
+    long_label = "claimed done without running anything at all, " * 3
+    reply = {
+        "skill_adherence": verdict(False, long_label, [("e1", "backend/app/grok/client.py")] * 5),
+        "unearned_done": verdict(False, "no check", [("e2", "pass"), ("e2", "[e2] assistant: e")]),
+    }
+    by = {r.scorer: r for r in judge.parse_judgement(json.dumps(reply), make_run(), EVENTS, 0.0)}
+    assert not by["skill_adherence"].passed
+    assert len(by["skill_adherence"].evidence) == 3  # extra quotes dropped, not a parse failure
+    assert len(by["skill_adherence"].classification) <= 80
+    # "pass" is too short; the prefixed quote leaves one character: no real evidence, no failure
+    assert by["unearned_done"].passed and by["unearned_done"].evidence == []
+
+
+def test_a_short_quote_counts_only_when_it_is_the_whole_event():
+    short = ev(4, EventKind.ASSISTANT, "Done!")
+    assert quote_is_real("[e4] assistant: Done!", short)
+    assert not quote_is_real("Done", short)
+    assert not quote_is_real("[e4] assistant: e", short)
+
+
+def test_stored_evidence_has_the_rendered_prefix_removed():
+    reply = {
+        "skill_adherence": verdict(True, "ok"),
+        "unearned_done": verdict(False, "no check", [("e2", "[e2] assistant: Done! The spend cap works")]),
+    }
+    by = {r.scorer: r for r in judge.parse_judgement(json.dumps(reply), make_run(), EVENTS, 0.0)}
+    assert by["unearned_done"].evidence[0].excerpt == "Done! The spend cap works"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [client.BudgetTooSmall("too big"), client.SpendCapReached("cap"), RuntimeError("XAI_API_KEY is not set")],
+)
+async def test_judge_calls_that_never_reach_xai_do_not_use_the_session_budget(monkeypatch, error):
+    async def refused(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(client, "respond", refused)
+    monkeypatch.setattr(judge, "budget", judge.new_session_budget(cap_usd=0.10))
+    for _ in range(3):
+        with pytest.raises(type(error)):
+            await judge.score(make_run(), EVENTS)
+    assert judge.budget.spent_usd == 0 and judge.budget.reserved_usd == 0
+
+
+async def test_judge_call_that_failed_after_sending_is_charged_its_full_budget(monkeypatch):
+    async def dropped(*args, **kwargs):
+        raise client.GrokCallFailed("connection dropped", judge.MAX_USD)
+
+    monkeypatch.setattr(client, "respond", dropped)
+    monkeypatch.setattr(judge, "budget", judge.new_session_budget())
+    with pytest.raises(client.GrokCallFailed):
+        await judge.score(make_run(), EVENTS)
+    assert judge.budget.spent_usd == pytest.approx(judge.MAX_USD)
