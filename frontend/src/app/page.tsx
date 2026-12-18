@@ -48,7 +48,7 @@ export default function BoardPage() {
             {waiting > 0 && (
               <>
                 {" · "}
-                <span className="font-medium text-amber">{waiting} waiting on a human</span>
+                <span className="font-semibold text-amber">{waiting} waiting on a human</span>
               </>
             )}
           </>
@@ -69,13 +69,19 @@ export default function BoardPage() {
               key={col.status}
               data-col={col.status}
               className={`flex min-w-0 flex-col gap-3 rounded-2xl p-2.5 transition-colors ${
-                overCol === col.status ? "bg-hover ring-2 ring-ink/15" : "bg-canvas"
+                overCol === col.status
+                  ? "bg-hover ring-2 ring-ink/15"
+                  : col.status === "needs_input" && list.length > 0
+                    ? "bg-amber-bg/70"
+                    : "bg-canvas"
               }`}
             >
               <h2 className="flex items-center gap-2 px-1.5 pt-1 text-base font-semibold">
                 <span className={`size-2.5 rounded-full ${COLUMN_DOT[col.status]}`} />
                 {col.label}
-                <span className="font-normal text-ink-3">{list.length}</span>
+                <span className={col.status === "needs_input" && list.length > 0 ? "font-bold text-amber" : "font-normal text-ink-3"}>
+                  {list.length}
+                </span>
               </h2>
               {list.map((t) => (
                 drag?.task.id === t.id ? (

@@ -58,7 +58,7 @@ export function DiffView({
   return (
     <div className="overflow-hidden rounded-xl border border-line">
       <div className="flex items-center gap-2 border-b border-line bg-canvas px-4 py-2 font-mono text-[15px] text-ink-2">{file}</div>
-      <div className="overflow-x-auto font-mono text-[15px] leading-7">
+      <div className="overflow-x-auto font-mono text-base leading-8">
         {lines.map((l, i) => {
           const line = l.newNo; // a note is pinned to the new file, so removed lines take none
           const pinned = line ? notes.filter((n) => n.anchor.kind === "diff_line" && n.anchor.file === file && n.anchor.line === line) : [];
