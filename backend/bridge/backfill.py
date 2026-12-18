@@ -60,7 +60,8 @@ DEFAULT_MAX_SESSIONS = 50
 
 def parse_since(value: str, *, now: datetime | None = None) -> datetime:
     """`HH:MM` = that time today in local time; otherwise an ISO date/datetime (naive = local)."""
-    local_now = (now or datetime.now().astimezone()).astimezone()
+    # An aware `now` keeps its own zone (tests); otherwise use the machine's local zone.
+    local_now = now if now is not None and now.tzinfo is not None else (now or datetime.now()).astimezone()
     value = value.strip()
     try:
         clock = time.fromisoformat(value)
