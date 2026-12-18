@@ -24,7 +24,7 @@ Start with `git fetch`, then look at every remote branch and open PR. They move 
 
 | Area | Rule |
 |---|---|
-| `backend/app/main.py`, `state.py`, `ws.py`, `routes/`, `factory_git.py`, `replay.py`, `backend/tests/test_server*.py` | Yours until the freeze. Nikola's next task stays out of them. |
+| `backend/app/main.py`, `state.py`, `ws.py`, `routes/`, `factory_git.py`, `replay.py`, `backend/tests/test_server*.py` | Yours until the freeze. Nikola only steps in for a demo blocker, and tells Dime first. |
 | New tests: `backend/tests/test_contract*.py`, `test_e2e*.py`, `test_properties*.py` | Yours. |
 | `docs/adr/0002-*.md` and later, `LICENSE`, `backend/pyproject.toml` (dev dependencies and test config only) with `uv.lock` | Yours. |
 | `backend/app/schemas.py` | The shared contract. Don't edit it; open an issue for Nikola. |

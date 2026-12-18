@@ -41,12 +41,12 @@ git worktree add ../gbh-<branch-slug> -b <branch> origin/main && cd ../gbh-<bran
 | Path | Owner |
 |---|---|
 | `backend/app/schemas.py` | Nikola |
-| `backend/app/main.py`, `state.py`, `ws.py`, `routes/`, `factory_git.py`, `replay.py`, `backend/tests/test_server*.py`, `test_contract*.py`, `test_e2e*.py`, `test_properties*.py`, `docs/adr/`, `LICENSE` | Dime's second agent (task 05) until the freeze |
+| `backend/app/main.py`, `state.py`, `ws.py`, `routes/`, `factory_git.py`, `replay.py`, `backend/tests/test_server*.py`, `test_contract*.py`, `test_e2e*.py`, `test_properties*.py`, `docs/adr/0002-*` and later, `LICENSE` | Dime's second agent (task 05) until the freeze |
 | `backend/bridge/`, `backend/app/scorers/__init__.py`, `backend/app/scorers/deterministic.py`, `backend/tests/test_bridge*.py`, `backend/tests/test_deterministic*.py` | Dime |
-| `frontend/` | Taskov |
+| `frontend/`, `web/` | Taskov (one of them stays; see task 06) |
 | `backend/app/grok/`, `backend/app/scorers/judge.py`, `backend/app/optimizer/`, `factory/`, `backend/tests/test_grok*.py`, `backend/tests/test_optimizer*.py` | Jakov |
-| `README.md`, `docs/deliverables/`, `SPEC.md`, `HANDOFF.md` | Nikola (Taskov edits the demo script) |
-| `backend/pyproject.toml` | Nikola for runtime dependencies, task 05 for dev dependencies and test config; everyone else asks |
+| `README.md`, `docs/deliverables/`, `SPEC.md`, `HANDOFF*.md`, `tasks/`, `data/replay/`, `docs/adr/0001-*` | Nikola (Taskov edits the demo script) |
+| `backend/pyproject.toml`, `uv.lock` | Nikola for runtime dependencies, task 05 for dev dependencies and test config; everyone else asks |
 
 ## Clock
 

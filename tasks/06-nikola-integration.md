@@ -3,8 +3,8 @@
 - **Owner:** Nikola (captain, merges PRs) · **Agent:** a fresh Claude Code session
 - **Branch / worktree:** `feat/integration` in `../gbh-integration`, from `origin/main`. Small docs changes get their own branch.
 - **Goal:** by 16:00 the 90-second demo script runs on two laptops from `main`. By 17:45 it is recorded and submitted.
-- **Files you own:** `README.md`, `SPEC.md`, `HANDOFF*.md`, `tasks/`, `docs/deliverables/`, `data/replay/`, `backend/app/schemas.py`, and wiring that nobody else owns.
-- **Leave alone:** `backend/app/{main,state,ws,replay,factory_git}.py` and `backend/app/routes/`. Dime's Astra agent (task 05) owns them until the freeze. For a demo blocker there, tell Dime, then fix it.
+- **Files you own:** `README.md`, `SPEC.md`, `HANDOFF*.md`, `tasks/`, `docs/deliverables/`, `data/replay/`, `backend/app/schemas.py`, `docs/adr/0001-stack-and-topology.md`, and `.github/workflows/ci.yml` only for the UI path.
+- **Leave alone:** `backend/app/{main,state,ws,replay,factory_git}.py` and `backend/app/routes/`. Dime's Astra agent (task 05) owns them until the freeze. For a demo blocker there, tell Dime, check that no open PR touches the file, then fix it in a small PR.
 
 ## State at 14:15
 
@@ -23,9 +23,9 @@
 
 2. **Post the server address:** `http://$(ipconfig getifaddr en0):8000`. The IP changed once today. Have one teammate open `/api/snapshot` from their laptop. If that fails, run `cloudflared tunnel --url http://localhost:8000` (installed). The tunnel is public and the server has no login, so stop it when you're done.
 3. **Settle the UI with Taskov now.** This is the biggest risk to the demo. `web/` on `ui-draft1` is a Vite app on fictional data. `SPEC.md`, ADR 0001 and CI expect a Next.js app in `frontend/`. Ask what Taskov has locally, then pick one.
-   - **Recommended, if there is no working `frontend/` yet:** keep `web/` and connect it. Its pages only talk to `web/src/api/store.ts`, so that is the one file to rewire.
-   - That choice needs a change to `SPEC.md`, the ADR and CI, so that `web/` is checked. CI is a guardrail, so you merge that PR yourself.
-   - `web/src/api/seed.ts` holds fictional people. They can't be on screen in the demo: the pitch says the data is ours.
+   - **Recommended, if there is no working `frontend/` yet:** keep `web/` and connect it through `web/src/api/store.ts`. That file alone isn't enough: several pages import `seed.ts` and `transcripts.ts` directly, for charts, scorers, transcripts and factory files. Rewire or hide those too.
+   - That choice needs a change to `SPEC.md`, the ADR and CI, so that `web/` is checked. CI is a guardrail: the agent may open that PR, but only a human merges it.
+   - Nothing from `seed.ts` or `transcripts.ts` can be on screen in the demo. Both are fictional, and the pitch says the data is ours.
 
 ## Then, in this order
 
