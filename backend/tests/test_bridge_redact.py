@@ -502,12 +502,14 @@ EMAIL = "jane.doe" + "@" + "example-mail.com"  # fictional
         f"ping {EMAIL}, then the board",
         f'{{"email": "{EMAIL}"}}',
         f"Co-Authored-By: Jane <{EMAIL.upper()}>",
+        "spoofed jane@evil-noreply.github.com address",
     ],
 )
 def test_email_addresses_are_redacted(text: str) -> None:
     out = redact_text(text)
     assert "jane.doe" not in out.lower()
     assert "example-mail" not in out.lower()
+    assert "evil-noreply.github.com" not in out.lower()
     assert "[REDACTED:email]" in out
 
 

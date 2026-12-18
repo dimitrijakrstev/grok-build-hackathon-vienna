@@ -268,7 +268,7 @@ class Store:
                     self._close_question(question, EXITED_ANSWER, by=None, at=run.ended_at)
                 if known is RunStatus.NEEDS_INPUT:
                     known = RunStatus.RUNNING  # so it finishes like a running run
-                if run.status is RunStatus.NEEDS_INPUT:
+                if run.status in {RunStatus.NEEDS_INPUT, RunStatus.RUNNING}:
                     run = run.model_copy(update={"status": RunStatus.DONE})
             stale_status = live and known is not RunStatus.RUNNING
             waiting = live and known is RunStatus.NEEDS_INPUT
