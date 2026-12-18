@@ -45,7 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside className="flex min-h-0 flex-col px-3 pt-4 pb-3">
         <Link href="/" className="mb-5 flex items-center gap-3 px-3 py-1 text-lg font-semibold tracking-tight group-data-[collapsed]/shell:justify-center group-data-[collapsed]/shell:px-0">
           <ImploaMark size={32} />
-          <span className="group-data-[collapsed]/shell:hidden">Imploa Factory</span>
+          <span className="sidebar-label group-data-[collapsed]/shell:hidden">Imploa Factory</span>
         </Link>
         <nav className="flex flex-col gap-1">
           {NAV.map(({ href, label, icon: Icon }) => {
@@ -61,10 +61,10 @@ export function Shell({ children }: { children: ReactNode }) {
                 }`}
               >
                 <Icon size={19} className="shrink-0" />
-                <span className="flex-1 group-data-[collapsed]/shell:hidden">{label}</span>
+                <span className="sidebar-label flex-1 group-data-[collapsed]/shell:hidden">{label}</span>
                 {n > 0 && (
                   <span
-                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold group-data-[collapsed]/shell:hidden ${
+                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold sidebar-label group-data-[collapsed]/shell:hidden ${
                       href === "/" ? "bg-amber-bg text-amber" : "bg-ink text-white"
                     }`}
                     title={href === "/" ? `${n} waiting for input` : `${n} to review`}
