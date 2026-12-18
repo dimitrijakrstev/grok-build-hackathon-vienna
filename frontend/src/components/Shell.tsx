@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, Boxes, Gauge, KanbanSquare, ListTree, LogOut, Plug, ShieldCheck, Sparkles, UserRound, WifiOff } from "lucide-react";
+import { BarChart3, Boxes, Gauge, KanbanSquare, ListTree, LogOut, PanelLeftClose, PanelLeftOpen, Plug, ShieldCheck, Sparkles, UserRound, WifiOff } from "lucide-react";
 import { CURRENT_USER } from "@/lib/profile";
 import { useFactory, useIsClient, type Connection } from "@/lib/useFactory";
 import { Avatar, ImploaMark, Skeleton, Spinner } from "./ui";
@@ -27,6 +27,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const isClient = useIsClient();
   const { snapshot, connection, toasts } = useFactory();
   const pathname = usePathname();
+  const [collapsed, setCollapsed] = useCollapsed();
 
   // Render nothing data-driven on the server: every screen is live client state.
   if (!isClient) return <LoadingShell />;
@@ -37,11 +38,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const counts: Record<string, number> = { "/": needsInput, "/self-improvement": toReview };
 
   return (
-    <div className="grid h-screen grid-cols-[264px_1fr] overflow-hidden max-xl:grid-cols-[76px_1fr]">
+    <div
+      data-collapsed={collapsed || undefined}
+      className="group/shell grid h-screen grid-cols-[264px_1fr] overflow-hidden transition-[grid-template-columns] duration-200 data-[collapsed]:grid-cols-[76px_1fr]"
+    >
       <aside className="flex min-h-0 flex-col px-3 pt-4 pb-3">
-        <Link href="/" className="mb-5 flex items-center gap-3 px-3 py-1 text-lg font-semibold tracking-tight max-xl:justify-center max-xl:px-0">
+        <Link href="/" className="mb-5 flex items-center gap-3 px-3 py-1 text-lg font-semibold tracking-tight group-data-[collapsed]/shell:justify-center group-data-[collapsed]/shell:px-0">
           <ImploaMark size={32} />
-          <span className="max-xl:hidden">Imploa Factory</span>
+          <span className="group-data-[collapsed]/shell:hidden">Imploa Factory</span>
         </Link>
         <nav className="flex flex-col gap-1">
           {NAV.map(({ href, label, icon: Icon }) => {
@@ -52,15 +56,15 @@ export function Shell({ children }: { children: ReactNode }) {
                 key={href}
                 href={href}
                 title={label}
-                className={`flex h-11 items-center gap-3 rounded-xl px-3 text-base transition-colors max-xl:justify-center ${
+                className={`flex h-11 items-center gap-3 rounded-xl px-3 text-base transition-colors group-data-[collapsed]/shell:justify-center ${
                   active ? "bg-card font-semibold shadow-[0_0_0_1px_var(--color-line)]" : "text-ink-2 hover:bg-hover"
                 }`}
               >
                 <Icon size={19} className="shrink-0" />
-                <span className="flex-1 max-xl:hidden">{label}</span>
+                <span className="flex-1 group-data-[collapsed]/shell:hidden">{label}</span>
                 {n > 0 && (
                   <span
-                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold max-xl:hidden ${
+                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold group-data-[collapsed]/shell:hidden ${
                       href === "/" ? "bg-amber-bg text-amber" : "bg-ink text-white"
                     }`}
                     title={href === "/" ? `${n} waiting for input` : `${n} to review`}
@@ -73,7 +77,7 @@ export function Shell({ children }: { children: ReactNode }) {
           })}
         </nav>
         <div className="flex-1" />
-        <Footer />
+        <Footer collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
       </aside>
 
       <main className="relative m-2 ml-0 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[20px] border border-line bg-card">
@@ -115,6 +119,31 @@ function StatusStrip() {
   return null;
 }
 
+const COLLAPSED_KEY = "factory.sidebar-collapsed";
+
+/** Sidebar open or closed. Remembered per browser; first visit closes it on screens under 1280px. */
+function useCollapsed() {
+  const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      const saved = localStorage.getItem(COLLAPSED_KEY);
+      if (saved !== null) return saved === "1";
+    } catch {
+      /* storage blocked: fall back to the screen width */
+    }
+    return window.matchMedia("(max-width: 1279px)").matches;
+  });
+  const set = (v: boolean) => {
+    setCollapsed(v);
+    try {
+      localStorage.setItem(COLLAPSED_KEY, v ? "1" : "0");
+    } catch {
+      /* keep it for this page only */
+    }
+  };
+  return [collapsed, set] as const;
+}
+
 const MENU = [
   { href: "/profile", label: "Profile", icon: UserRound },
   { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
@@ -123,7 +152,7 @@ const MENU = [
 ] as const;
 
 /** The signed-in user's circle. Same place when the sidebar is wide or narrow. */
-function Footer() {
+function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { connection } = useFactory();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -143,7 +172,15 @@ function Footer() {
   }, [open]);
 
   return (
-    <div ref={box} className="relative flex px-1.5 pt-3 max-xl:justify-center">
+    <div ref={box} className="relative flex flex-col items-start gap-2 px-1.5 pt-2 group-data-[collapsed]/shell:items-center">
+      <button
+        className="icon-btn size-8 text-ink-3 hover:text-ink"
+        onClick={onToggle}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+      >
+        {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+      </button>
       <button
         className="relative rounded-full ring-offset-2 ring-offset-canvas transition-shadow hover:ring-2 hover:ring-line-strong focus-visible:ring-2 focus-visible:ring-ink"
         onClick={() => setOpen((o) => !o)}
