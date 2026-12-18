@@ -1,8 +1,19 @@
 # Software Factory board
 
+## TL;DR
+
+Coding agents run in private terminals, so teammates cannot see what another developer's agent is doing, answer its questions, or prevent the same mistake twice. Software Factory board puts every teammate's Claude Code and Codex run on one shared web board.
+
+- **Watch and steer from any browser.** One FastAPI server on port 8000 streams live agent runs over WebSocket. Any teammate can answer a paused agent's question or send a follow-up, and the bridge delivers that reply to the agent on its owner's laptop.
+- **Leave notes for humans only.** Teammates pin sticky notes to tasks, run steps, or diff lines. Notes stay on the server and never enter agent context.
+- **Let `grok-4.7` fix repeat failures in code.** Three deterministic checks and two `grok-4.7` judges score every finished run. When failures cluster, a `grok-4.7` optimizer reads `factory/` and opens a real GitHub pull request with a new guardrail rule. Once a human merges that pull request, `guard_hook.py` blocks matching Claude Code tool calls before they run.
+- **Try the hosted UI preview.** Open [nmeskovski.github.io/software-factory-board](https://nmeskovski.github.io/software-factory-board/) for a static preview built with sample data. Run `./scripts/start.sh --build` locally for live WebSockets, two-way bridging, and `grok-4.7` calls.
+
+---
+
 A shared web board where a dev team sees every teammate's coding agent live, answers an agent's question from any laptop, pins human-only sticky notes for the developer, and lets `grok-4.7` fix recurring failures with a real PR to [`factory/`](factory/). Built at the [Grok Build Hackathon Vienna (18 Dec 2026)](docs/research/2026-12-06-event-grok-build-vienna.md) for [Imploa AI's Beyond the Terminal challenge](docs/context/05-BEYOND-THE-TERMINAL-RESEARCH.md) as one FastAPI process on `:8000` serving the static [Next.js board](frontend/src/app/page.tsx), [REST API](backend/app/main.py), and [WebSockets](backend/app/routes/sockets.py).
 
-**Quick links:** [`llms.txt`](llms.txt) (AI-judge map) · [`SPEC.md`](SPEC.md) · [`demo-script.md`](docs/deliverables/2026-12-18/demo-script.md) · [`judge-qa.md`](docs/deliverables/2026-12-18/judge-qa.md)
+**Quick links:** [Hosted preview (sample data)](https://nmeskovski.github.io/software-factory-board/) · [`llms.txt`](llms.txt) (AI-judge map) · [`SPEC.md`](SPEC.md) · [`demo-script.md`](docs/deliverables/2026-12-18/demo-script.md) · [`judge-qa.md`](docs/deliverables/2026-12-18/judge-qa.md)
 
 ![Software Factory board — live teammate agents, status columns, and prevented/needs-input states](docs/deliverables/2026-12-18/assets/hero-board.png)
 
