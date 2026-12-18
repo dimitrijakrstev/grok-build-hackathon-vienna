@@ -13,7 +13,7 @@ import { useFactory, useNow } from "@/lib/useFactory";
 
 const STATUS: Record<Run["status"], { label: string; cls: string }> = {
   running: { label: "Working now", cls: "border-transparent bg-hover text-ink" },
-  needs_input: { label: "Needs a decision", cls: "badge-amber" },
+  needs_input: { label: "Needs a decision", cls: "badge-decide" },
   done: { label: "Finished", cls: "badge-green" },
   failed: { label: "Failed", cls: "badge-red" },
 };
@@ -218,7 +218,7 @@ function FollowUp({ run }: { run: Run }) {
     >
       <div className="mx-auto flex max-w-3xl flex-col gap-2">
         {active && !me && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-line bg-amber-bg/60 px-3.5 py-2 text-[15px] text-ink">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-decide-line bg-decide-bg/60 px-3.5 py-2 text-[15px] text-ink">
             <span>Choose who you are, so the agent knows who is writing.</span>
             <button type="button" className="btn btn-sm border-ink" onClick={() => setPickerOpen(true)}>
               Choose your name
@@ -258,7 +258,7 @@ const KIND_LABEL: Record<RunEvent["kind"], string> = {
   done: "Finished",
 };
 const KIND_DOT: Partial<Record<RunEvent["kind"], string>> = {
-  question: "bg-amber",
+  question: "bg-decide",
   blocked: "bg-green",
   done: "bg-green",
   error: "bg-red",

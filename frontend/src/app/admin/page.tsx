@@ -11,7 +11,7 @@ const CONNECTION: Record<Connection, { label: string; cls: string }> = {
   live: { label: "Connected", cls: "text-green" },
   connecting: { label: "Connecting…", cls: "text-ink-2" },
   disconnected: { label: "Not connected", cls: "text-red" },
-  fixtures: { label: "Sample data", cls: "text-amber" },
+  fixtures: { label: "Sample data", cls: "text-decide" },
 };
 
 export default function AdminPage() {

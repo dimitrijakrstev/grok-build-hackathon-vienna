@@ -90,7 +90,7 @@ function PinNoteDialog({
     <Modal title={`Pin a note on ${where}`} onClose={onClose}>
       <div className="flex flex-col gap-5" onClick={(e) => e.stopPropagation()}>
         {!me && (
-          <div className="flex flex-col gap-2 rounded-xl border border-amber-line bg-amber-bg/60 p-3.5">
+          <div className="flex flex-col gap-2 rounded-xl border border-decide-line bg-decide-bg/60 p-3.5">
             <span className="text-[15px] font-medium text-ink">Pick who you are before pinning a note</span>
             <div className="flex flex-wrap gap-2">
               {snapshot?.teammates.map((t) => (
@@ -181,7 +181,7 @@ export function NoteCard({ note, showWhere }: { note: StickyNote; showWhere?: bo
             Seen
           </button>
         ) : (
-          unread && <span className="size-2.5 shrink-0 rounded-full bg-amber" title="Not seen yet" />
+          unread && <span className="size-2.5 shrink-0 rounded-full bg-decide" title="Not seen yet" />
         )}
       </div>
       <p className="text-base whitespace-pre-wrap text-ink">{note.body}</p>
@@ -199,7 +199,7 @@ export function NoteCount({ notes }: { notes: StickyNote[] }) {
     <span className="badge relative border-note-line bg-note tabular-nums" title={`${notes.length} private ${notes.length === 1 ? "note" : "notes"}`}>
       <NoteIcon size={15} />
       {notes.length}
-      {unread && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-amber ring-2 ring-card" />}
+      {unread && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-decide ring-2 ring-card" />}
     </span>
   );
 }

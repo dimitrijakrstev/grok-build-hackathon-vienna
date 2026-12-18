@@ -65,7 +65,7 @@ export default function SelfImprovementPage() {
         </ol>
 
         <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2">
-          <Stat label="Waiting for approval" value={count("needs_review")} tone="amber" />
+          <Stat label="Waiting for approval" value={count("needs_review")} tone="decide" />
           <Stat label="Merged" value={count("applied")} tone="green" />
           <Stat label="Turned down or failed" value={count("rejected") + count("failed")} />
           <Stat label="Spent on Grok fixes" value={usd(spent)} />
@@ -96,11 +96,11 @@ export default function SelfImprovementPage() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: number | string; tone?: "green" | "amber" }) {
+function Stat({ label, value, tone }: { label: string; value: number | string; tone?: "green" | "decide" }) {
   return (
     <div className="card px-5 py-4">
       <p className="text-[15px] text-ink-3">{label}</p>
-      <p className={`text-3xl font-bold tracking-tight tabular-nums ${value && tone === "green" ? "text-green" : value && tone === "amber" ? "text-amber" : ""}`}>{value}</p>
+      <p className={`text-3xl font-bold tracking-tight tabular-nums ${value && tone === "green" ? "text-green" : value && tone === "decide" ? "text-decide" : ""}`}>{value}</p>
     </div>
   );
 }
@@ -170,7 +170,7 @@ function ProposalCard({ p }: { p: Proposal }) {
         ) : p.status === "rejected" ? (
           <span className="badge h-9 px-3.5">Turned down</span>
         ) : (
-          <button className="btn btn-primary h-11 px-5 text-base" disabled={applying || p.pr_number === null} onClick={apply}>
+          <button className="btn btn-primary h-11 px-5 text-base" disabled={applying || p.pr_number === null || snapshot?.mode === "replay"} onClick={apply}>
             {applying ? <Spinner /> : <Check size={18} />}{" "}
             {applying ? "Merging fix…" : p.pr_number === null ? "No pull request to merge yet" : "Approve & Merge Fix"}
           </button>

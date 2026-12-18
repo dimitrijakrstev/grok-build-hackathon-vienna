@@ -15,13 +15,13 @@ type Filter = (typeof FILTERS)[number];
 
 const STATUS_DOT: Record<Run["status"], string> = {
   running: "bg-ink-2 dot-live",
-  needs_input: "bg-amber",
+  needs_input: "bg-decide",
   done: "bg-green",
   failed: "bg-red",
 };
 const STATUS_TEXT: Record<Run["status"], { label: string; cls: string }> = {
   running: { label: "Working now", cls: "text-ink-2" },
-  needs_input: { label: "Needs a decision", cls: "text-amber" },
+  needs_input: { label: "Needs a decision", cls: "text-decide" },
   done: { label: "Finished", cls: "text-ink-3" },
   failed: { label: "Failed", cls: "text-red" },
 };

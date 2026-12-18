@@ -49,7 +49,7 @@ export function Avatar({
   return (
     <span
       title={teammate.name}
-      className={`avatar-tile inline-grid shrink-0 place-items-center rounded-full font-semibold text-ink ${ringCls}`}
+      className={`avatar-tile inline-grid shrink-0 place-items-center rounded-full font-semibold text-white ${ringCls}`}
       style={{ width: size, height: size, "--tile": tile(teammate.id), fontSize: Math.max(15, size * 0.4) } as CSSProperties}
     >
       {initials(teammate.name).slice(0, size < 38 ? 1 : 2)}
@@ -86,7 +86,7 @@ export function ModeBadge({ run }: { run: Run }) {
 
 export function PreventedBadge() {
   return (
-    <span className="badge badge-green" title="Blocked before damage: a safety rule stopped this action">
+    <span className="badge border-green bg-green font-semibold text-white" title="Blocked before damage: a safety rule stopped this action">
       <ShieldCheck size={15} /> Prevented
     </span>
   );

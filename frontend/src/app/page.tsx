@@ -12,8 +12,8 @@ import { useFactory } from "@/lib/useFactory";
 
 const COLUMN_DOT: Record<TaskStatus, string> = {
   up_next: "bg-line-strong",
-  in_progress: "bg-blue",
-  needs_input: "bg-amber",
+  in_progress: "bg-ink-3",
+  needs_input: "bg-decide",
   done: "bg-green",
 };
 
@@ -48,7 +48,7 @@ export default function BoardPage() {
             {waiting > 0 && (
               <>
                 {" · "}
-                <span className="font-semibold text-amber tabular-nums">{waiting} {waiting === 1 ? "needs" : "need"} your decision</span>
+                <span className="font-semibold text-decide tabular-nums">{waiting} {waiting === 1 ? "needs" : "need"} your decision</span>
               </>
             )}
           </>
@@ -72,14 +72,14 @@ export default function BoardPage() {
                 overCol === col.status
                   ? "bg-hover ring-2 ring-ink/15"
                   : col.status === "needs_input" && list.length > 0
-                    ? "bg-amber-bg/60 ring-1 ring-amber-line"
+                    ? "bg-canvas ring-1 ring-decide/40"
                     : "bg-canvas"
               }`}
             >
               <h2 className="flex items-center gap-2 px-1.5 pt-1 text-base font-semibold">
                 <span className={`size-2.5 rounded-full ${COLUMN_DOT[col.status]}`} />
                 {col.label}
-                <span className={`ml-auto tabular-nums ${col.status === "needs_input" && list.length > 0 ? "font-bold text-amber" : "font-normal text-ink-3"}`}>
+                <span className={`ml-auto tabular-nums ${col.status === "needs_input" && list.length > 0 ? "font-bold text-decide" : "font-normal text-ink-3"}`}>
                   {list.length}
                 </span>
               </h2>

@@ -58,8 +58,8 @@ export function initials(name: string) {
     .toUpperCase();
 }
 
-/** Teammate tile colours, from the Imploa palette. Never used for status. */
-const TILES = ["#D6D1C4", "#BCCBDB", "#C3CDC6", "#DFE4E3", "#E4D8CF"];
+/** Teammate tile colours, deep enough for white initials. Never used for status. */
+const TILES = ["#46546a", "#2f5d7c", "#3a6657", "#5d4f73", "#5a5750"];
 export function tile(id: string) {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;

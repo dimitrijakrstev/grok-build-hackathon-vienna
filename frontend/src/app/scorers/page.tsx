@@ -133,8 +133,8 @@ export default function ScorersPage() {
                     <p className={`text-4xl font-bold tracking-tight tabular-nums ${rate === null ? "text-ink-3" : failing ? "text-ink" : "text-green"}`}>
                       {rate === null ? "–" : `${rate}%`}
                     </p>
-                    <div className={`h-2 overflow-hidden rounded-full ${failing ? "bg-red/70" : "bg-line"}`}>
-                      {rate !== null && <div className={"h-full rounded-r-sm bg-green"} style={{ width: `${rate}%` }} />}
+                    <div className={`h-2 overflow-hidden rounded-full ${failing ? "bg-red" : "bg-line"}`}>
+                      {rate !== null && <div className="h-full bg-green" style={{ width: `${rate}%` }} />}
                     </div>
                     <p className={`text-[15px] tabular-nums ${failing ? "font-semibold text-red" : "text-ink-3"}`}>
                       {results.length === 0 ? "No sessions checked yet" : failing ? `${failing} of ${results.length} ${results.length === 1 ? "session" : "sessions"} failed` : `Passed in all ${results.length}`}

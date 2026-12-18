@@ -47,7 +47,7 @@ export function TaskCard({
   const head = (
     <>
       {glow && (
-        <p className="mb-2.5 flex items-center gap-1.5 text-[15px] font-bold text-amber">
+        <p className="mb-2.5 flex w-fit items-center gap-1.5 rounded-full bg-decide px-2.5 py-1 text-[15px] leading-tight font-semibold text-white">
           <MessageCircleQuestion size={17} aria-hidden /> Needs your decision
         </p>
       )}
@@ -77,7 +77,7 @@ export function TaskCard({
       )}
       {prevented && (
         <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] font-medium text-green" title="A safety rule stopped a risky action before it ran">
-          <span className="badge badge-green font-semibold">
+          <span className="badge border-green bg-green font-semibold text-white">
             <ShieldCheck size={15} aria-hidden /> Prevented
           </span>
           Blocked before damage
@@ -104,7 +104,7 @@ export function TaskCard({
       {quick && question ? (
         <>
           {wrap(head, "px-4 pt-4")}
-          <div className="mx-4 mt-3 flex flex-col gap-2.5 rounded-xl border border-amber-line bg-amber-bg p-3">
+          <div className="mx-4 mt-3 flex flex-col gap-2.5 rounded-xl border border-decide-line bg-decide-bg p-3">
             <QuestionPrompt prompt={question.prompt} bare />
             <QuickReplies key={question.id} question={question} />
           </div>
@@ -167,10 +167,10 @@ function QuestionPrompt({ prompt, bare }: { prompt: string; bare?: boolean }) {
   return (
     <div
       className={`flex items-start gap-2 text-[15px] font-medium text-question ${
-        bare ? "" : "mt-3 rounded-xl border border-amber-line bg-amber-bg px-3 py-2.5"
+        bare ? "" : "mt-3 rounded-xl border border-decide-line bg-decide-bg px-3 py-2.5"
       }`}
     >
-      <MessageCircleQuestion size={17} className="mt-0.5 shrink-0 text-amber" />
+      <MessageCircleQuestion size={17} className="mt-0.5 shrink-0 text-decide" />
       <span className="line-clamp-5 min-w-0 break-words">{prompt}</span>
     </div>
   );

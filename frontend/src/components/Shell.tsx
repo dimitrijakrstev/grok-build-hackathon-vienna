@@ -28,7 +28,7 @@ function isActive(pathname: string, href: string) {
 
 const CONN: Record<Connection, { label: string; dot: string }> = {
   live: { label: "Connected", dot: "bg-green dot-live" },
-  connecting: { label: "Connecting…", dot: "bg-amber" },
+  connecting: { label: "Connecting…", dot: "bg-decide" },
   disconnected: { label: "Offline", dot: "bg-red" },
   fixtures: { label: "Sample data", dot: "bg-ink-3" },
 };
@@ -75,7 +75,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 {n > 0 && (
                   <span
                     className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold tabular-nums sidebar-label group-data-[collapsed]/shell:hidden ${
-                      href === "/" ? "bg-amber-bg text-amber" : "bg-blue-bg text-blue"
+                      href === "/" ? "bg-decide text-white" : "bg-hover text-blue"
                     }`}
                     title={href === "/" ? `${n} waiting for an answer` : `${n} to review`}
                   >
@@ -392,7 +392,7 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
           className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors group-data-[collapsed]/shell:w-auto group-data-[collapsed]/shell:rounded-full group-data-[collapsed]/shell:border-transparent group-data-[collapsed]/shell:bg-transparent group-data-[collapsed]/shell:p-0 ${
             current
               ? "border-line bg-card hover:bg-hover"
-              : "border-amber-line bg-amber-bg/70 hover:bg-amber-bg"
+              : "border-decide-line bg-decide-bg/70 hover:bg-decide-bg"
           }`}
           onClick={() => setPickerOpen(!pickerOpen)}
           aria-haspopup="menu"
@@ -403,7 +403,7 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
             {current ? (
               <Avatar teammate={current} size={36} />
             ) : (
-              <span className="grid size-9 place-items-center rounded-full bg-amber-bg text-amber">
+              <span className="grid size-9 place-items-center rounded-full bg-decide-bg text-decide">
                 <UserRound size={19} />
               </span>
             )}
@@ -413,11 +413,11 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
             <span className="block truncate text-[15px] font-semibold text-ink">
               {current ? current.name : "Choose your name"}
             </span>
-            <span className={`block truncate text-[15px] ${current ? "text-ink-3" : "text-amber"}`}>
+            <span className={`block truncate text-[15px] ${current ? "text-ink-3" : "text-decide"}`}>
               {current ? current.role : "Select who you are"}
             </span>
           </span>
-          <ChevronsUpDown size={16} className={`shrink-0 group-data-[collapsed]/shell:hidden ${current ? "text-ink-3" : "text-amber"}`} />
+          <ChevronsUpDown size={16} className={`shrink-0 group-data-[collapsed]/shell:hidden ${current ? "text-ink-3" : "text-decide"}`} />
         </button>
 
       {pickerOpen && (

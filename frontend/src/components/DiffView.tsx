@@ -34,8 +34,8 @@ function parse(diff: string): Line[] {
 }
 
 const ROW: Record<Line["type"], string> = {
-  add: "bg-green-bg text-diff-add",
-  del: "bg-red-bg text-diff-del",
+  add: "bg-diff-add-bg text-diff-add",
+  del: "bg-diff-del-bg text-diff-del",
   ctx: "text-ink-2",
   hunk: "bg-hover font-sans text-[15px] text-ink-3",
   meta: "text-ink-3",
@@ -61,8 +61,8 @@ export function DiffView({
         <span className="min-w-0 flex-1 truncate font-mono text-ink-2" title={file}>
           {file}
         </span>
-        <span className="rounded-md bg-green-bg px-2 py-0.5 font-medium text-diff-add">+ Added</span>
-        <span className="rounded-md bg-red-bg px-2 py-0.5 font-medium text-diff-del">− Removed</span>
+        <span className="rounded-md bg-diff-add-bg px-2 py-0.5 font-medium text-diff-add">+ Added</span>
+        <span className="rounded-md bg-diff-del-bg px-2 py-0.5 font-medium text-diff-del">− Removed</span>
       </div>
       <div className="overflow-x-auto bg-card font-mono text-[15px] leading-7">
         {lines.map((l, i) => {

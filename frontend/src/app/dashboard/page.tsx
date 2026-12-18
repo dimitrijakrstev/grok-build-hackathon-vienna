@@ -10,8 +10,8 @@ import { useFactory, useNow } from "@/lib/useFactory";
 
 const WORK: { status: TaskStatus; label: string; color: string }[] = [
   { status: "up_next", label: "Up next", color: "var(--chart-6)" },
-  { status: "in_progress", label: "In progress", color: "var(--chart-1)" },
-  { status: "needs_input", label: "Needs your decision", color: "var(--chart-3)" },
+  { status: "in_progress", label: "In progress", color: "var(--chart-3)" },
+  { status: "needs_input", label: "Needs your decision", color: "var(--chart-1)" },
   { status: "done", label: "Done", color: "var(--chart-2)" },
 ];
 
@@ -28,6 +28,8 @@ export default function OverviewPage() {
   const openQuestions = questions.filter((q) => q.status === "open").length;
   const today = runs.filter((r) => isSameDay(r.started_at, now));
   const applied = proposals.filter((p) => p.status === "applied").length;
+  // A draft in progress or a failed attempt without a change is not a suggestion yet.
+  const suggested = proposals.filter((p) => p.unified_diff && p.status !== "drafting").length;
   const inReview = proposals.filter((p) => p.status === "needs_review").length;
 
   return (
@@ -42,14 +44,14 @@ export default function OverviewPage() {
             value={decisions}
             hint={decisions > 0 ? (openQuestions > 0 ? `${plural(openQuestions, "open question")} from agents` : "Open the board to decide") : "Nothing is waiting for you"}
             href="/"
-            tone={decisions > 0 ? "amber" : undefined}
+            tone={decisions > 0 ? "decide" : undefined}
           />
           <Kpi icon={Wallet} label="AI spend today" value={usd(cost(today))} hint={`Reported by agents in ${plural(today.length, "session")} started today`} />
           <Kpi
             icon={Sparkles}
             label="Fixes applied by Grok"
             value={applied}
-            hint={inReview > 0 ? `${inReview} more waiting for review` : `of ${plural(proposals.length, "fix", "fixes")} suggested`}
+            hint={inReview > 0 ? `${inReview} more waiting for review` : `of ${plural(suggested, "fix", "fixes")} suggested`}
             href="/self-improvement"
             tone={applied > 0 ? "green" : undefined}
           />
@@ -102,22 +104,22 @@ const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 // ---------- layout ----------
 
-function Kpi({ icon: Icon, label, value, hint, href, tone }: { icon: LucideIcon; label: string; value: number | string; hint: string; href?: string; tone?: "amber" | "green" }) {
-  const color = tone === "amber" ? "text-amber" : tone === "green" ? "text-green" : "";
+function Kpi({ icon: Icon, label, value, hint, href, tone }: { icon: LucideIcon; label: string; value: number | string; hint: string; href?: string; tone?: "decide" | "green" }) {
+  const color = tone === "decide" ? "text-white" : tone === "green" ? "text-green" : "";
   const body = (
     <>
-      <span className="flex items-center justify-between gap-3 text-base font-medium text-ink-2">
+      <span className={`flex items-center justify-between gap-3 text-base font-medium ${tone === "decide" ? "text-white" : "text-ink-2"}`}>
         {label}
         <Icon size={20} className={`shrink-0 ${color || "text-ink-3"}`} aria-hidden />
       </span>
       <span className={`kpi mt-3 block tabular-nums ${color || "text-ink"}`}>{value}</span>
-      <span className="mt-2 flex items-center gap-1.5 text-[15px] text-ink-2 tabular-nums">
+      <span className={`mt-2 flex items-center gap-1.5 text-[15px] tabular-nums ${tone === "decide" ? "text-white" : "text-ink-2"}`}>
         <span className="min-w-0">{hint}</span>
-        {href && <ArrowRight size={16} className="shrink-0 text-blue" aria-hidden />}
+        {href && <ArrowRight size={16} className={`shrink-0 ${tone === "decide" ? "text-white" : "text-blue"}`} aria-hidden />}
       </span>
     </>
   );
-  const cls = `card block px-6 py-5 ${tone === "amber" ? "border-amber-line bg-amber-bg" : ""}`;
+  const cls = `card block px-6 py-5 ${tone === "decide" ? "border-transparent bg-(--blue-fill)" : ""}`;
   return href ? (
     <Link href={href} className={`${cls} transition-shadow hover:shadow-md`}>
       {body}

@@ -45,7 +45,7 @@ function OptionButton({ option, sending, sent, locked, onSend, size }: {
   return (
     <button
       type="button"
-      className={`btn h-auto max-w-full border-amber-line bg-card text-left whitespace-normal font-semibold hover:border-amber hover:bg-amber-bg ${
+      className={`btn h-auto max-w-full border-decide/60 bg-card text-left font-semibold whitespace-normal text-decide hover:border-decide hover:bg-decide-bg ${
         size === "lg" ? "min-h-11 px-5 py-2 text-base" : "min-h-9 px-3.5 py-1.5"
       } ${sent === option ? "border-green bg-green-bg text-green" : ""}`}
       disabled={locked}
@@ -110,14 +110,14 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
 
   return (
     <div className="glow rise rounded-2xl border-2 bg-card p-5">
-      <div className="mb-2 flex items-center gap-2 text-base font-semibold text-amber">
+      <div className="mb-2 flex items-center gap-2 text-base font-semibold text-decide">
         <MessageCircleQuestion size={20} /> Needs your decision · asked {ago(question.created_at, now)}
       </div>
       <p className="text-lg leading-snug font-medium">{question.prompt}</p>
       {steerable ? (
         <>
           {!me && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-line bg-amber-bg/60 px-3.5 py-2.5 text-[15px] text-ink">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-decide-line bg-decide-bg/60 px-3.5 py-2.5 text-[15px] text-ink">
               <span>Tell us who you are first, so the answer carries your name.</span>
               <button type="button" className="btn btn-sm border-ink" onClick={() => setPickerOpen(true)}>
                 Choose your name

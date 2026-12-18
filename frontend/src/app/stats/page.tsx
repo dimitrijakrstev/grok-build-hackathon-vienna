@@ -44,7 +44,7 @@ export default function StatsPage() {
             <Tile label="Problems found" value={failures} hint={`in ${plural(failedRuns.size, "session")}`} icon={AlertTriangle} alarm={failures > 0} />
             <Tile label="Spent on sessions with problems" value={usd(wasted)} hint="Full cost, each session counted once" icon={Wallet} alarm={wasted > 0} />
             <Tile label="Grok's own spend" value={usd(grokSpend)} hint="Summaries, checks and fixes. Separate from agent cost." icon={Sparkles} />
-            <Tile label="Fixes applied" value={applied} hint={`of ${plural(snapshot.proposals.length, "fix", "fixes")} Grok suggested`} icon={CheckCircle2} good={applied > 0} />
+            <Tile label="Fixes applied" value={applied} hint={`of ${plural(snapshot.proposals.filter((p) => p.unified_diff && p.status !== "drafting").length, "fix", "fixes")} Grok suggested`} icon={CheckCircle2} good={applied > 0} />
           </div>
 
           <div className="grid grid-cols-[20rem_minmax(0,1fr)] gap-4 max-lg:grid-cols-1">

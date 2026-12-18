@@ -11,7 +11,7 @@ import { useFactory } from "@/lib/useFactory";
 
 const STATUS: Record<Proposal["status"], { label: string; cls: string }> = {
   drafting: { label: "Drafting", cls: "" },
-  needs_review: { label: "Waiting for approval", cls: "badge-amber" },
+  needs_review: { label: "Waiting for approval", cls: "badge-decide" },
   applied: { label: "Merged", cls: "badge-green" },
   rejected: { label: "Turned down", cls: "" },
   failed: { label: "Failed", cls: "badge-red" },
