@@ -17,6 +17,7 @@ brew install uv                      # if `uv` is missing (Python backend and br
 | Who | File | Branch | Agent |
 |---|---|---|---|
 | Nikola | `tasks/06-nikola-integration.md` (task 01 is done, #3) | `feat/integration` | Claude Code |
+| Nikola, second agent | `tasks/07-nikola-grok-without-api-key.md` | `feat/grok-cli` | Claude Code |
 | Dime | `tasks/02-dime-bridge-and-scorers.md` | `feat/bridge` | Claude Code / Codex |
 | Dime, second agent | `tasks/05-dime-astra-hardening.md` | one small branch per PR | Codex, GPT-6.3 Astra, high |
 | Taskov | `tasks/03-taskov-board-ui.md` | `feat/board-ui` | Claude Code |
@@ -41,7 +42,8 @@ git worktree add ../gbh-<branch-slug> -b <branch> origin/main && cd ../gbh-<bran
 | Path | Owner |
 |---|---|
 | `backend/app/schemas.py` | Nikola |
-| `backend/app/main.py`, `state.py`, `ws.py`, `routes/`, `factory_git.py`, `replay.py`, `backend/tests/test_server*.py`, `test_contract*.py`, `test_e2e*.py`, `test_properties*.py`, `docs/adr/0002-*` and later, `LICENSE` | Dime's second agent (task 05) until the freeze |
+| `backend/app/grok/cli_transport.py`, `_make_sdk()` in `backend/app/grok/client.py`, `backend/tests/test_grok_cli.py`, `docs/adr/0004-*` | Nikola's second agent (task 07) |
+| `backend/app/main.py`, `state.py`, `ws.py`, `routes/`, `factory_git.py`, `replay.py`, `backend/tests/test_server*.py`, `test_contract*.py`, `test_e2e*.py`, `test_properties*.py`, `docs/adr/0002-*`, `docs/adr/0003-*`, `LICENSE` | Dime's second agent (task 05) until the freeze |
 | `backend/bridge/`, `backend/app/scorers/__init__.py`, `backend/app/scorers/deterministic.py`, `backend/tests/test_bridge*.py`, `backend/tests/test_deterministic*.py` | Dime |
 | `frontend/`, `web/` | Taskov (one of them stays; see task 06) |
 | `backend/app/grok/`, `backend/app/scorers/judge.py`, `backend/app/optimizer/`, `factory/`, `backend/tests/test_grok*.py`, `backend/tests/test_optimizer*.py` | Jakov |
