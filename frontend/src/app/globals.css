@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+/* Imploa Factory tokens. Rules from tasks/03: white cards on #FAFAFA, 1px #E5E5E5
+   borders, black active pills, one sans font, colour only for status, 15px minimum. */
+@theme {
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --color-canvas: #fafafa;
+  --color-card: #ffffff;
+  --color-line: #e5e5e5;
+  --color-line-strong: #d4d4d4;
+  --color-hover: #f4f4f5;
+  --color-ink: #111111;
+  --color-ink-2: #3f3f46;
+  --color-ink-3: #52525b;
+
+  --color-amber: #a15c00;
+  --color-amber-bg: #fff4dc;
+  --color-amber-line: #f0b44c;
+  --color-green: #15803d;
+  --color-green-bg: #e7f6ec;
+  --color-red: #b91c1c;
+  --color-red-bg: #fdeaea;
+
+  /* Nothing on screen goes below 15px. */
+  --text-xs: 15px;
+  --text-xs--line-height: 1.4;
+  --text-sm: 15px;
+  --text-sm--line-height: 1.45;
+  --text-base: 16px;
+  --text-base--line-height: 1.5;
+}
+
+html,
+body {
+  height: 100%;
+}
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: #dfe4e3;
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-card;
+  }
+  .btn {
+    @apply inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-line-strong bg-card px-4 text-[15px] font-medium whitespace-nowrap transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  /* use as "btn btn-primary" */
+  .btn-primary {
+    @apply border-ink bg-ink text-white hover:bg-ink-2;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent;
+  }
+  .btn-sm {
+    @apply h-9 px-3;
+  }
+  .icon-btn {
+    @apply inline-grid size-9 shrink-0 place-items-center rounded-full border border-transparent text-ink-2 transition-colors hover:bg-hover;
+  }
+  .pill {
+    @apply inline-flex h-9 items-center gap-2 rounded-full px-4 text-[15px] font-medium text-ink-2 transition-colors hover:bg-hover;
+  }
+  .pill-active {
+    @apply bg-ink text-white hover:bg-ink;
+  }
+  .badge {
+    @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[15px] leading-none font-medium whitespace-nowrap text-ink-2;
+  }
+  .field {
+    @apply w-full rounded-xl border border-line-strong bg-card px-3.5 py-2.5 text-base outline-none placeholder:text-ink-3 focus:border-ink;
+  }
+  .label {
+    @apply text-[15px] font-medium text-ink-3;
+  }
+  .eyebrow {
+    @apply text-[15px] font-semibold tracking-wide text-ink-3 uppercase;
+  }
+}
+
+/* needs input glows amber */
+@keyframes glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px var(--color-amber-line),
+      0 0 0 4px #f0b44c33;
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px var(--color-amber-line),
+      0 0 0 9px #f0b44c1a;
+  }
+}
+.glow {
+  border-color: var(--color-amber-line);
+  animation: glow 2.2s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 #15803d55;
+  }
+  70% {
+    box-shadow: 0 0 0 7px #15803d00;
+  }
+  100% {
+    box-shadow: 0 0 0 0 #15803d00;
+  }
+}
+.dot-live {
+  animation: live-pulse 2s infinite;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow,
+  .dot-live,
+  .rise {
+    animation: none;
+  }
+}

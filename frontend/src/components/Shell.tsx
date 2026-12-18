@@ -1,0 +1,241 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { BarChart3, Boxes, Gauge, KanbanSquare, ListTree, LogOut, Plug, ShieldCheck, Sparkles, UserRound, WifiOff } from "lucide-react";
+import { CURRENT_USER } from "@/lib/profile";
+import { useFactory, useIsClient, type Connection } from "@/lib/useFactory";
+import { Avatar, ImploaMark, Skeleton, Spinner } from "./ui";
+
+const NAV = [
+  { href: "/", label: "Board", icon: KanbanSquare },
+  { href: "/runs", label: "Runs", icon: ListTree },
+  { href: "/scorers", label: "Scorers", icon: Gauge },
+  { href: "/self-improvement", label: "Self-improvement", icon: Sparkles },
+  { href: "/factory", label: "Factory", icon: Boxes },
+] as const;
+
+const CONN: Record<Connection, { label: string; dot: string }> = {
+  live: { label: "Connected", dot: "bg-green dot-live" },
+  connecting: { label: "Connecting…", dot: "bg-amber" },
+  disconnected: { label: "Disconnected", dot: "bg-red" },
+  fixtures: { label: "Dev fixtures", dot: "bg-ink-3" },
+};
+
+export function Shell({ children }: { children: ReactNode }) {
+  const isClient = useIsClient();
+  const { snapshot, connection, toasts } = useFactory();
+  const pathname = usePathname();
+
+  // Render nothing data-driven on the server: every screen is live client state.
+  if (!isClient) return <LoadingShell />;
+  if (pathname === "/sign-out") return <>{children}</>;
+
+  const needsInput = snapshot?.tasks.filter((t) => t.status === "needs_input").length ?? 0;
+  const toReview = snapshot?.proposals.filter((p) => p.status === "needs_review").length ?? 0;
+  const counts: Record<string, number> = { "/": needsInput, "/self-improvement": toReview };
+
+  return (
+    <div className="grid h-screen grid-cols-[264px_1fr] overflow-hidden max-xl:grid-cols-[76px_1fr]">
+      <aside className="flex min-h-0 flex-col px-3 pt-4 pb-3">
+        <Link href="/" className="mb-5 flex items-center gap-3 px-3 py-1 text-lg font-semibold tracking-tight max-xl:justify-center max-xl:px-0">
+          <ImploaMark size={32} />
+          <span className="max-xl:hidden">Imploa Factory</span>
+        </Link>
+        <nav className="flex flex-col gap-1">
+          {NAV.map(({ href, label, icon: Icon }) => {
+            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            const n = counts[href] ?? 0;
+            return (
+              <Link
+                key={href}
+                href={href}
+                title={label}
+                className={`flex h-11 items-center gap-3 rounded-xl px-3 text-base transition-colors max-xl:justify-center ${
+                  active ? "bg-card font-semibold shadow-[0_0_0_1px_var(--color-line)]" : "text-ink-2 hover:bg-hover"
+                }`}
+              >
+                <Icon size={19} className="shrink-0" />
+                <span className="flex-1 max-xl:hidden">{label}</span>
+                {n > 0 && (
+                  <span
+                    className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[15px] leading-none font-semibold max-xl:hidden ${
+                      href === "/" ? "bg-amber-bg text-amber" : "bg-ink text-white"
+                    }`}
+                    title={href === "/" ? `${n} waiting for input` : `${n} to review`}
+                  >
+                    {n}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="flex-1" />
+        <Footer />
+      </aside>
+
+      <main className="relative m-2 ml-0 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[20px] border border-line bg-card">
+        <StatusStrip />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {snapshot ? children : connection === "disconnected" ? <NoServer /> : <LoadingPage />}
+        </div>
+      </main>
+
+      <div className="pointer-events-none fixed right-5 bottom-5 z-50 flex flex-col gap-2">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`rise rounded-xl px-4 py-3 text-[15px] shadow-lg ${t.tone === "error" ? "bg-red text-white" : "bg-ink text-white"}`}
+          >
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Global strips: REPLAY on everything, lost connection. */
+function StatusStrip() {
+  const { snapshot, connection } = useFactory();
+  if (snapshot?.mode === "replay")
+    return (
+      <div className="flex items-center justify-center gap-2 bg-ink px-4 py-2 text-[15px] font-semibold tracking-wide text-white">
+        REPLAY · a recorded stream from earlier today, not live
+      </div>
+    );
+  if (connection === "disconnected" && snapshot)
+    return (
+      <div className="flex items-center justify-center gap-2 bg-red-bg px-4 py-2 text-[15px] font-medium text-red">
+        <WifiOff size={16} /> Lost the server. Showing the last state; reconnecting…
+      </div>
+    );
+  return null;
+}
+
+const MENU = [
+  { href: "/profile", label: "Profile", icon: UserRound },
+  { href: "/admin", label: "Admin Panel", icon: ShieldCheck },
+  { href: "/stats", label: "My Stats", icon: BarChart3 },
+  { href: "/connections", label: "Connections", icon: Plug },
+] as const;
+
+/** The signed-in user's circle. Same place when the sidebar is wide or narrow. */
+function Footer() {
+  const { connection } = useFactory();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  const c = CONN[connection];
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative flex px-1.5 pt-3 max-xl:justify-center">
+      <button
+        className="relative rounded-full ring-offset-2 ring-offset-canvas transition-shadow hover:ring-2 hover:ring-line-strong focus-visible:ring-2 focus-visible:ring-ink"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={`${CURRENT_USER.name} · ${c.label}`}
+      >
+        <Avatar teammate={CURRENT_USER} size={40} />
+        <span className={`absolute -right-0.5 -bottom-0.5 size-3.5 rounded-full ring-2 ring-canvas ${c.dot}`} />
+      </button>
+
+      {open && (
+        <div role="menu" className="card rise absolute bottom-full left-1.5 z-40 mb-2 w-64 p-1.5 shadow-xl">
+          <div className="flex items-center gap-3 px-2.5 pt-2 pb-3">
+            <Avatar teammate={CURRENT_USER} size={40} />
+            <div className="min-w-0 leading-tight">
+              <p className="truncate font-semibold">{CURRENT_USER.name}</p>
+              <p className="truncate text-[15px] text-ink-3">{CURRENT_USER.title}</p>
+            </div>
+          </div>
+          <div className="border-t border-line py-1">
+            {MENU.map(({ href, label, icon: Icon }) => (
+              <Link
+                key={href}
+                href={href}
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className={`flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] hover:bg-hover ${pathname === href ? "font-semibold" : ""}`}
+              >
+                <Icon size={18} className="text-ink-2" />
+                {label}
+              </Link>
+            ))}
+          </div>
+          <div className="border-t border-line pt-1">
+            <Link
+              href="/sign-out"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-[15px] font-medium text-red hover:bg-red-bg"
+            >
+              <LogOut size={18} />
+              Sign Out
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LoadingPage() {
+  return (
+    <div className="flex flex-col gap-6 p-7">
+      <div className="flex items-center gap-3 text-ink-3">
+        <Spinner /> Connecting to the server…
+      </div>
+      <div className="grid grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="flex flex-col gap-3">
+            <Skeleton className="h-6 w-28" />
+            <Skeleton className="h-36" />
+            <Skeleton className="h-36" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NoServer() {
+  return (
+    <div className="grid h-full place-items-center p-10">
+      <div className="max-w-md text-center">
+        <WifiOff size={30} className="mx-auto mb-3 text-red" />
+        <h2 className="text-lg font-semibold">Can&apos;t reach the server</h2>
+        <p className="mt-1 text-[15px] text-ink-3">
+          Trying again every few seconds. Check that the server runs with <code className="font-mono">--host 0.0.0.0</code> and
+          that this laptop is on the same Wi-Fi.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function LoadingShell() {
+  return (
+    <div className="grid h-screen grid-cols-[264px_1fr] max-xl:grid-cols-[76px_1fr]">
+      <aside className="p-4">
+        <Skeleton className="h-8 w-40" />
+      </aside>
+      <main className="m-2 ml-0 rounded-[20px] border border-line bg-card" />
+    </div>
+  );
+}

@@ -1,0 +1,155 @@
+"use client";
+
+import { useState } from "react";
+import { AlertTriangle, CheckCircle2, ChevronRight, ExternalLink, ShieldCheck } from "lucide-react";
+import type { Question, Run, RunEvent, StickyNote } from "@/lib/contract";
+import { clock, describeTool, toSteps, toolSummary, type Step } from "@/lib/format";
+import { NoteCard, PinNoteButton } from "./notes";
+import { QuestionCard } from "./QuestionCard";
+import { Avatar, useTeammate } from "./ui";
+
+export function StepList({
+  run,
+  events,
+  questions,
+  notes,
+}: {
+  run: Run;
+  events: RunEvent[];
+  questions: Question[];
+  notes: StickyNote[];
+}) {
+  // An answer already shows inside its answered Question card.
+  const answered = new Set(questions.filter((q) => q.status === "answered").map((q) => q.answer));
+  const steps = toSteps(events.filter((e) => !(e.kind === "answer" && answered.has(e.text))));
+  // Questions are matched to their event by order: the n-th question event is the n-th Question.
+  const sortedQ = [...questions].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let qi = 0;
+  return (
+    <ol className="flex flex-col gap-1">
+      {steps.map((step) => {
+        const ids = step.kind === "event" ? [step.event.id] : step.events.map((e) => e.id);
+        const key = ids[0];
+        const pinned = notes.filter((n) => n.anchor.kind === "run_step" && n.anchor.event_id && ids.includes(n.anchor.event_id));
+        const q = step.kind === "event" && step.event.kind === "question" ? sortedQ[qi++] : undefined;
+        return (
+          <li key={key} id={`step-${key}`} className="group/step relative scroll-mt-24 rounded-xl px-3 py-2 hover:bg-[#fcfcfc]">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <StepBody step={step} run={run} question={q} />
+              </div>
+              <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/step:opacity-100 focus-within:opacity-100">
+                <span className="text-[15px] text-ink-3">{clock(step.kind === "event" ? step.event.ts : step.events[0].ts)}</span>
+                <PinNoteButton compact anchor={{ kind: "run_step", run_id: run.id, event_id: key }} defaultFor={run.teammate_id} where="this step" />
+              </div>
+            </div>
+            {pinned.length > 0 && (
+              <div className="mt-2 flex flex-col gap-2">
+                {pinned.map((n) => (
+                  <NoteCard key={n.id} note={n} />
+                ))}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function StepBody({ step, run, question }: { step: Step; run: Run; question?: Question }) {
+  if (step.kind === "tools") return <ToolGroup verb={step.verb} events={step.events} />;
+  const e = step.event;
+  switch (e.kind) {
+    case "prompt":
+      return <Human label="Prompt" by={(e.args?.by as string) ?? run.teammate_id} text={e.text} />;
+    case "follow_up":
+      return <Human label="Follow-up" by={(e.args?.by as string) ?? null} text={e.text} />;
+    case "answer":
+      return <Human label="Answer" by={(e.args?.by as string) ?? null} text={e.text} />;
+    case "assistant":
+      return <p className="text-base leading-relaxed whitespace-pre-wrap text-ink">{e.text}</p>;
+    case "question":
+      return question ? (
+        <QuestionCard question={question} steerable={run.steerable} />
+      ) : (
+        <p className="text-base">
+          <b>Question:</b> {e.text}
+        </p>
+      );
+    case "blocked":
+      return (
+        <div className="flex items-start gap-2.5 rounded-xl border border-green/30 bg-green-bg px-3.5 py-2.5 text-green">
+          <ShieldCheck size={19} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">Prevented by a guardrail</p>
+            <p className="text-[15px] text-[#14532d]">{e.text}</p>
+          </div>
+        </div>
+      );
+    case "error":
+      return (
+        <div className="flex items-start gap-2.5 rounded-xl bg-red-bg px-3.5 py-2.5 text-red">
+          <AlertTriangle size={19} className="mt-0.5 shrink-0" />
+          <p className="text-base">{e.text}</p>
+        </div>
+      );
+    case "done":
+      return (
+        <p className="flex items-center gap-2 font-semibold text-green">
+          <CheckCircle2 size={19} /> Done{e.text ? <span className="font-normal text-ink-2">· {e.text}</span> : null}
+        </p>
+      );
+    case "artifact": {
+      const url = typeof e.args?.url === "string" ? e.args.url : null;
+      return url ? (
+        <a href={url} target="_blank" rel="noreferrer" className="badge h-8 bg-card hover:bg-hover">
+          {e.text} <ExternalLink size={14} />
+        </a>
+      ) : (
+        <span className="badge">{e.text}</span>
+      );
+    }
+    default:
+      return <p className="text-[15px] text-ink-3">{e.text}</p>;
+  }
+}
+
+function Human({ label, by, text }: { label: string; by: string | null; text: string | null }) {
+  const who = useTeammate(by);
+  return (
+    <div className="flex items-start gap-3 rounded-xl bg-hover px-3.5 py-3">
+      {who && <Avatar teammate={who} size={28} />}
+      <div className="min-w-0">
+        <p className="text-[15px] text-ink-3">
+          {label}
+          {who && <> · {who.name}</>}
+        </p>
+        <p className="text-base whitespace-pre-wrap">{text}</p>
+      </div>
+    </div>
+  );
+}
+
+function ToolGroup({ verb, events }: { verb: string; events: RunEvent[] }) {
+  const [open, setOpen] = useState(false);
+  const calls = events.filter((e) => e.kind === "tool_call");
+  return (
+    <div>
+      <button className="flex items-center gap-1.5 text-base text-ink-2 hover:text-ink" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        {toolSummary(verb, calls)}
+        <ChevronRight size={17} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && (
+        <ul className="mt-2 flex flex-col gap-1 border-l-2 border-line pl-3.5">
+          {events.map((e) => (
+            <li key={e.id} className={`font-mono text-[15px] break-all ${e.kind === "tool_result" ? "text-ink-3" : "text-ink-2"}`}>
+              {e.kind === "tool_result" ? "→ " : `${e.tool} `}
+              {describeTool(e)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
