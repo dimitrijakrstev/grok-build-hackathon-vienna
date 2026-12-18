@@ -7,9 +7,9 @@ verdict left with no real quote is not reported as a failure.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
-from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -53,7 +53,7 @@ ROOT = Path(__file__).resolve().parents[3]
 class _Quote(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event_id: str
-    excerpt: str
+    excerpt: str = Field(min_length=10)  # a 2-character quote matches almost any event
 
 
 class _Verdict(BaseModel):
@@ -96,31 +96,19 @@ def _strict(schema: dict) -> dict:
 SCHEMA = {"name": "run_judgement", "schema": _strict(_Judgement.model_json_schema())}
 
 
-class JudgeBudget:
-    """Session-wide judge spend, on top of the global cap in the client."""
-
-    def __init__(self, cap_usd: float = SESSION_CAP_USD) -> None:
-        self.cap_usd = cap_usd
-        self.spent_usd = 0.0
-        self.reserved_usd = 0.0
-
-    def reserve(self) -> None:
-        """Check and reserve in one step, no await between, so concurrent calls can't all pass."""
-        if self.spent_usd + self.reserved_usd + MAX_USD > self.cap_usd:
-            raise client.SpendCapReached(f"judge session cap ${self.cap_usd:.2f} reached")
-        self.reserved_usd += MAX_USD
-
-    def settle(self, cost_usd: float) -> None:
-        self.reserved_usd = max(0.0, self.reserved_usd - MAX_USD)
-        self.spent_usd += cost_usd
+def new_session_budget(cap_usd: float = SESSION_CAP_USD) -> client.Ledger:
+    """Judge spend for this server session, on top of the global cap. In memory only."""
+    return client.Ledger(None, cap_usd)
 
 
-budget = JudgeBudget()
+budget = new_session_budget()
 
 
-@lru_cache(maxsize=1)
 def repo_rules() -> str:
-    """AGENTS.md rules, the factory's implementation procedure, and every skill's one-liner."""
+    """AGENTS.md rules, the factory's implementation procedure, and every skill's one-liner.
+
+    Read on every call (a few ms), so a factory change applied live is judged against at once.
+    """
     parts = []
     agents = ROOT / "AGENTS.md"
     if agents.exists():
@@ -184,10 +172,10 @@ def parse_judgement(text: str, run: Run, events: list[RunEvent], cost_usd: float
 
 
 async def score(run: Run, events: list[RunEvent]) -> list[ScoreResult]:
-    budget.reserve()
-    cost = MAX_USD  # if the call fails we cannot know what it cost; assume the most
+    prompt = f"REPO RULES\n{repo_rules()}\n\nTRANSCRIPT\n{render_run(run, events, TRANSCRIPT_CHARS)}"
+    await budget.reserve(MAX_USD)
+    spent: dict | None = None  # None: nothing reached xAI, so nothing is charged
     try:
-        prompt = f"REPO RULES\n{repo_rules()}\n\nTRANSCRIPT\n{render_run(run, events, TRANSCRIPT_CHARS)}"
         result = await client.respond(
             MODEL,
             prompt,
@@ -197,7 +185,13 @@ async def score(run: Run, events: list[RunEvent]) -> list[ScoreResult]:
             reasoning={"effort": "low"},
             purpose="judge",
         )
-        cost = result.cost_usd
+        spent = {"cost_usd": result.cost_usd}
+    except client.GrokCallFailed as exc:
+        spent = {"cost_usd": exc.cost_usd}
+        raise
+    except asyncio.CancelledError:
+        spent = {"cost_usd": MAX_USD}
+        raise
     finally:
-        budget.settle(cost)
+        await budget.settle(MAX_USD, spent)
     return parse_judgement(result.text, run, events, result.cost_usd)

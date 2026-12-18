@@ -1,5 +1,6 @@
 """The Grok client: cost maths, the spend cap and response parsing. No network."""
 
+import asyncio
 import json
 
 import httpx
@@ -135,8 +136,10 @@ async def test_timed_out_call_is_counted_at_its_full_budget(fresh):
         raise openai.APITimeoutError(request=httpx.Request("POST", client.XAI_BASE_URL))
 
     sdk.create = timeout
-    with pytest.raises(openai.APITimeoutError):
+    with pytest.raises(client.GrokCallFailed) as failed:
         await client.respond("grok-4.3", "hi", max_usd=0.05)
+    assert isinstance(failed.value.__cause__, openai.APITimeoutError)
+    assert failed.value.cost_usd == pytest.approx(0.05)
     assert client.current_spend_usd() == pytest.approx(0.05)
     assert client.ledger().calls[0]["error"] == "APITimeoutError"
 
@@ -154,6 +157,41 @@ async def test_prompt_too_big_for_the_budget_is_refused_before_any_call(fresh):
     with pytest.raises(client.BudgetTooSmall):
         await client.respond("grok-4.7", "x" * 100_000, max_usd=0.05)
     assert sdk.calls == [] and client.ledger().reserved_usd == 0
+
+
+async def test_reply_without_usage_is_booked_at_its_full_budget(fresh):
+    response = make_response()
+    response.usage = None
+    fresh(response)
+    with pytest.raises(client.GrokCallFailed):
+        await client.respond("grok-4.3", "hi", max_usd=0.02)
+    assert client.current_spend_usd() == pytest.approx(0.02)
+
+
+async def test_cancelled_call_is_booked_at_its_full_budget(fresh):
+    sdk = fresh(None)
+
+    async def hang(**kwargs):
+        await asyncio.sleep(10)
+
+    sdk.create = hang
+    task = asyncio.create_task(client.respond("grok-4.3", "hi", max_usd=0.02))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert client.current_spend_usd() == pytest.approx(0.02)
+    assert client.ledger().reserved_usd == 0
+
+
+def test_non_ascii_text_is_estimated_by_characters_not_json_escapes():
+    # 9,000 Cyrillic characters is ~4,500 tokens at worst: well inside a $0.01 grok-4.3 call
+    assert client._max_output_tokens("grok-4.3", ["проверка " * 1000], 0, 0.01) > 1000
+
+
+def test_prompts_of_200k_tokens_or_more_cost_double():
+    assert client.cost_usd("grok-4.7", 200_000, 0, 0) == pytest.approx(0.80)
+    assert client.cost_usd("grok-4.7", 199_999, 0, 0) == pytest.approx(0.399998)
 
 
 async def test_rejects_any_other_model(fresh):
