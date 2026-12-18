@@ -74,18 +74,39 @@ function PinNoteDialog({
   where: string;
   onClose: () => void;
 }) {
-  const { snapshot, me, addNote } = useFactory();
+  const { snapshot, me, setMe, addNote } = useFactory();
   const [forId, setForId] = useState(defaultFor ?? snapshot?.teammates.find((t) => t.id !== me)?.id ?? "");
   const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
   const target = useTeammate(forId);
   const send = async () => {
-    if (!forId || !body.trim()) return;
-    await addNote({ author_id: me, for_teammate_id: forId, anchor, body: body.trim() });
-    onClose();
+    if (!forId || !body.trim() || sending) return;
+    setSending(true);
+    const ok = await addNote({ for_teammate_id: forId, anchor, body: body.trim() });
+    setSending(false);
+    if (ok) onClose();
   };
   return (
     <Modal title={`Pin a note on ${where}`} onClose={onClose}>
       <div className="flex flex-col gap-5" onClick={(e) => e.stopPropagation()}>
+        {!me && (
+          <div className="flex flex-col gap-2 rounded-xl border border-amber-line bg-amber-bg/60 p-3.5">
+            <span className="text-[15px] font-medium text-ink">Pick who you are before pinning a note</span>
+            <div className="flex flex-wrap gap-2">
+              {snapshot?.teammates.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="pill border border-line bg-card pl-1.5 hover:border-ink"
+                  onClick={() => setMe(t.id)}
+                >
+                  <Avatar teammate={t} size={26} />
+                  {t.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="flex flex-col gap-2">
           <span className="label">For</span>
           <div className="flex flex-wrap gap-2">
@@ -124,7 +145,7 @@ function PinNoteDialog({
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={!forId || !body.trim()} onClick={send}>
+          <button className="btn btn-primary" disabled={!me || !forId || !body.trim() || sending} onClick={send}>
             <Pin size={16} /> Pin note
           </button>
         </div>

@@ -23,7 +23,7 @@ type Tab = (typeof TABS)[number];
 
 export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { snapshot, events, loadEvents } = useFactory();
+  const { snapshot, snapshotVersion, events, loadEvents } = useFactory();
   const now = useNow();
   const [drawer, setDrawer] = useState(true);
   const [tab, setTab] = useState<Tab>("Timeline");
@@ -40,8 +40,8 @@ export default function RunDetailPage() {
   }, [stepCount, id]);
 
   useEffect(() => {
-    if (id) loadEvents(id);
-  }, [id, loadEvents]);
+    if (id && snapshotVersion > 0) loadEvents(id);
+  }, [id, snapshotVersion, loadEvents]);
 
   if (!snapshot) return null;
   if (!run)
@@ -165,8 +165,9 @@ export default function RunDetailPage() {
 }
 
 function FollowUp({ run }: { run: Run }) {
-  const { followUp } = useFactory();
+  const { followUp, me, setPickerOpen } = useFactory();
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
   const active = run.status === "running" || run.status === "needs_input";
   if (!run.steerable)
     return (
@@ -178,24 +179,36 @@ function FollowUp({ run }: { run: Run }) {
   return (
     <form
       className="border-t border-line px-6 py-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (!text.trim()) return;
-        followUp(run.id, text.trim());
-        setText("");
+        if (!text.trim() || sending) return;
+        setSending(true);
+        const ok = await followUp(run.id, text.trim());
+        setSending(false);
+        if (ok) setText("");
       }}
     >
-      <div className="mx-auto flex max-w-3xl items-center gap-2">
-        <input
-          className="field h-12"
-          placeholder={active ? "Follow up: steer the agent…" : "This run has finished"}
-          value={text}
-          disabled={!active}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <button className="btn btn-primary size-12 px-0" disabled={!active || !text.trim()} aria-label="Send follow-up">
-          <ArrowUp size={19} />
-        </button>
+      <div className="mx-auto flex max-w-3xl flex-col gap-2">
+        {active && !me && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-line bg-amber-bg/60 px-3.5 py-2 text-[15px] text-ink">
+            <span>Pick your teammate to send a follow-up.</span>
+            <button type="button" className="btn btn-sm border-ink" onClick={() => setPickerOpen(true)}>
+              Pick teammate
+            </button>
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <input
+            className="field h-12"
+            placeholder={active ? (me ? "Follow up: steer the agent…" : "Pick your teammate to send a follow-up…") : "This run has finished"}
+            value={text}
+            disabled={!active || sending}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <button className="btn btn-primary size-12 px-0" disabled={!active || !text.trim() || sending} aria-label="Send follow-up">
+            <ArrowUp size={19} />
+          </button>
+        </div>
       </div>
     </form>
   );

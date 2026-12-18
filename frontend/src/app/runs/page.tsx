@@ -31,7 +31,7 @@ export default function RunsPage() {
     "Needs input": (r) => r.status === "needs_input",
     Done: (r) => r.status === "done",
     Failed: (r) => r.status === "failed",
-    Mine: (r) => r.teammate_id === me,
+    Mine: (r) => me !== null && r.teammate_id === me,
   };
   const runs = snapshot.runs.filter(match[filter]).sort((a, b) => b.started_at.localeCompare(a.started_at));
 
@@ -52,7 +52,15 @@ export default function RunsPage() {
       </PageHead>
 
       {runs.length === 0 ? (
-        <Empty title={`No runs under “${filter}”`} hint="Runs appear as soon as a bridge or backfill sends them." icon={<ListTree size={28} />} />
+        <Empty
+          title={`No runs under “${filter}”`}
+          hint={
+            filter === "Mine" && !me
+              ? "Pick your teammate in the sidebar to filter by your runs."
+              : "Runs appear as soon as a bridge or backfill sends them."
+          }
+          icon={<ListTree size={28} />}
+        />
       ) : (
         <ul className="divide-y divide-line">
           {runs.map((r) => {

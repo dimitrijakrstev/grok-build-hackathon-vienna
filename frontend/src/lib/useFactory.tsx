@@ -29,15 +29,36 @@ import type {
   WsMessage,
 } from "./contract";
 import { fixtureEvents, fixtureFactory, fixtureSnapshot } from "./fixtures";
-import { CURRENT_USER } from "./profile";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 export const USING_FIXTURES = API_URL === "";
+const TEAMMATE_STORAGE_KEY = "imploa-factory:teammate";
+
+function readStoredTeammate(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const v = window.localStorage.getItem(TEAMMATE_STORAGE_KEY);
+    return v && v.trim() ? v.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredTeammate(id: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (id) window.localStorage.setItem(TEAMMATE_STORAGE_KEY, id);
+    else window.localStorage.removeItem(TEAMMATE_STORAGE_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+}
 
 export type Connection = "fixtures" | "connecting" | "live" | "disconnected";
 
 interface State {
   snapshot: Snapshot | null;
+  snapshotVersion: number;
   events: Record<string, RunEvent[]>;
 }
 
@@ -78,12 +99,18 @@ function addEvents(map: Record<string, RunEvent[]>, incoming: RunEvent[]) {
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "snapshot":
-      return { ...state, snapshot: action.snapshot };
+      return { ...state, snapshot: action.snapshot, snapshotVersion: state.snapshotVersion + 1 };
     case "events":
       return { ...state, events: addEvents(state.events, action.events) };
     case "upsert": {
       const { msg } = action;
-      if (msg.type === "snapshot") return { ...state, snapshot: msg.data as unknown as Snapshot };
+      if (msg.type === "snapshot") {
+        return {
+          ...state,
+          snapshot: msg.data as unknown as Snapshot,
+          snapshotVersion: state.snapshotVersion + 1,
+        };
+      }
       if (msg.type === "event") return { ...state, events: addEvents(state.events, [msg.data as unknown as RunEvent]) };
       if (!state.snapshot) return state;
       if (msg.type === "spend") {
@@ -122,16 +149,20 @@ export interface Toast {
 
 interface FactoryApi {
   snapshot: Snapshot | null;
+  snapshotVersion: number;
   events: Record<string, RunEvent[]>;
   connection: Connection;
-  me: string;
+  me: string | null;
+  setMe: (id: string | null) => void;
+  pickerOpen: boolean;
+  setPickerOpen: (open: boolean) => void;
   toasts: Toast[];
   toast: (text: string, tone?: Toast["tone"]) => void;
   createTask: (body: { title: string; description: string; assignee_id: string | null }) => Promise<void>;
   patchTask: (id: string, body: { status?: TaskStatus; assignee_id?: string | null }) => Promise<void>;
-  answerQuestion: (q: Question, answer: string) => Promise<void>;
-  followUp: (runId: string, text: string) => Promise<void>;
-  addNote: (note: NewNote) => Promise<void>;
+  answerQuestion: (q: Question, answer: string) => Promise<boolean>;
+  followUp: (runId: string, text: string) => Promise<boolean>;
+  addNote: (note: Omit<NewNote, "author_id">) => Promise<boolean>;
   seeNote: (id: string) => Promise<void>;
   runOptimizer: () => Promise<void>;
   applyProposal: (id: string) => Promise<void>;
@@ -145,29 +176,64 @@ let localId = 0;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(localId++).toString(36)}`;
 const nowIso = () => new Date().toISOString();
 
+async function errorDetail(res: Response): Promise<string | null> {
+  try {
+    const data = (await res.json()) as { detail?: unknown };
+    if (typeof data?.detail === "string" && data.detail.trim()) return data.detail.trim();
+    if (Array.isArray(data?.detail)) {
+      const msgs = data.detail
+        .map((item) => (item && typeof item === "object" && "msg" in item ? String(item.msg) : ""))
+        .filter(Boolean);
+      if (msgs.length) return msgs.join("; ");
+    }
+  } catch {
+    /* response wasn't JSON */
+  }
+  return null;
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(API_URL + path, {
     method,
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`${method} ${path} failed (${res.status})`);
+  if (!res.ok) {
+    const detail = await errorDetail(res);
+    throw new Error(detail ?? `${method} ${path} failed (${res.status})`);
+  }
   return (await res.json()) as T;
 }
 
 export function FactoryProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, {
     snapshot: USING_FIXTURES ? fixtureSnapshot : null,
+    snapshotVersion: USING_FIXTURES ? 1 : 0,
     events: USING_FIXTURES ? addEvents({}, fixtureEvents) : {},
   });
   const [connection, setConnection] = useState<Connection>(USING_FIXTURES ? "fixtures" : "connecting");
   const [toasts, setToasts] = useState<Toast[]>([]);
-  // One signed-in user (mock profile) until there is auth.
-  const me: string = CURRENT_USER.id;
+  const [me, setMeState] = useState<string | null>(() => {
+    const stored = readStoredTeammate();
+    if (USING_FIXTURES && stored && !fixtureSnapshot.teammates.some((t) => t.id === stored)) {
+      writeStoredTeammate(null);
+      return null;
+    }
+    return stored;
+  });
+  const [pickerOpen, setPickerOpen] = useState(false);
   const stateRef = useRef(state);
+  const inFlightEventsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  const setMe = useCallback((id: string | null) => {
+    const next = id && id.trim() ? id.trim() : null;
+    writeStoredTeammate(next);
+    setMeState(next);
+  }, []);
 
   const toast = useCallback((text: string, tone: Toast["tone"] = "info") => {
     const id = ++localId;
@@ -190,25 +256,41 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
 
     const open = () => {
       setConnection("connecting");
-      // No ?teammate=: the server closes the socket for anyone outside its four teammates,
-      // and the signed-in user (the CEO) isn't one of them.
-      ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws`);
+      const query = me ? `?teammate=${encodeURIComponent(me)}` : "";
+      ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}/ws${query}`);
       ws.onopen = () => {
         retry = 0;
         setConnection("live");
-        beat = setInterval(() => ws?.send(JSON.stringify({ type: "heartbeat", teammate: me })), 10_000);
+        if (me) {
+          beat = setInterval(() => {
+            if (ws?.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "heartbeat", teammate: me }));
+            }
+          }, 10_000);
+        }
       };
       ws.onmessage = (m) => {
         try {
           const msg = JSON.parse(String(m.data)) as WsMessage;
+          if (msg.type === "snapshot" && me) {
+            const snap = msg.data as unknown as Snapshot;
+            if (!snap.teammates.some((t) => t.id === me)) {
+              setMe(null);
+            }
+          }
           dispatch({ type: "upsert", msg });
         } catch {
           /* ignore a frame that isn't JSON */
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         clearInterval(beat);
         if (closed) return;
+        // 1008 means the server rejected an unknown ?teammate= id; clear it once instead of looping.
+        if (ev.code === 1008 && me) {
+          setMe(null);
+          return;
+        }
         setConnection("disconnected");
         timer = setTimeout(open, Math.min(5000, 500 * 2 ** retry++));
       };
@@ -220,17 +302,60 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
       ws?.close();
     };
-  }, [me]);
+  }, [me, setMe]);
 
-  // Stable so pages can call it from an effect. Not in SPEC §5 yet: the Snapshot
-  // carries no events, so a browser that joins late needs this to show earlier steps.
+  // Stable so pages can call it from an effect. The Snapshot carries no events,
+  // so a browser that joins late or reconnects loads them here.
   const loadEvents = useCallback((runId: string) => {
-    if (USING_FIXTURES) return;
-    call<RunEvent[]>("GET", `/api/runs/${runId}/events`).then(
-      (events) => dispatch({ type: "events", events }),
-      () => {},
-    );
+    if (USING_FIXTURES || !runId) return;
+    if (inFlightEventsRef.current.has(runId)) return;
+    inFlightEventsRef.current.add(runId);
+    call<RunEvent[]>("GET", `/api/runs/${encodeURIComponent(runId)}/events`)
+      .then(
+        (events) => dispatch({ type: "events", events }),
+        () => {},
+      )
+      .finally(() => {
+        inFlightEventsRef.current.delete(runId);
+      });
   }, []);
+
+  // After each snapshot, preload events for live_bridge runs so "Prevented" badges
+  // show even when the blocked event arrived before this browser connected.
+  useEffect(() => {
+    if (USING_FIXTURES || state.snapshotVersion === 0) return;
+    const snap = stateRef.current.snapshot;
+    if (!snap) return;
+    const liveIds = snap.runs.filter((r) => r.mode === "live_bridge").map((r) => r.id);
+    if (liveIds.length === 0) return;
+
+    let cancelled = false;
+    const CONCURRENCY = 4;
+    let cursor = 0;
+
+    const worker = async () => {
+      while (!cancelled && cursor < liveIds.length) {
+        const runId = liveIds[cursor++];
+        if (inFlightEventsRef.current.has(runId)) continue;
+        inFlightEventsRef.current.add(runId);
+        try {
+          const events = await call<RunEvent[]>("GET", `/api/runs/${encodeURIComponent(runId)}/events`);
+          if (!cancelled) dispatch({ type: "events", events });
+        } catch {
+          /* ignore individual run event load failures */
+        } finally {
+          inFlightEventsRef.current.delete(runId);
+        }
+      }
+    };
+
+    const count = Math.min(CONCURRENCY, liveIds.length);
+    for (let i = 0; i < count; i++) void worker();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [state.snapshotVersion]);
 
   const loadFactory = useCallback(async () => {
     if (USING_FIXTURES) return fixtureFactory;
@@ -240,15 +365,25 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
 
   const fail = useCallback((e: unknown) => toast(e instanceof Error ? e.message : String(e), "error"), [toast]);
 
+  const requireMe = useCallback((): string | null => {
+    if (me) return me;
+    setPickerOpen(true);
+    toast("Pick your teammate in the sidebar first", "error");
+    return null;
+  }, [me, toast]);
+
   const api = useMemo<FactoryApi>(() => {
     const snap = () => stateRef.current.snapshot;
-    const by = () => me;
 
     return {
       snapshot: state.snapshot,
+      snapshotVersion: state.snapshotVersion,
       events: state.events,
       connection,
       me,
+      setMe,
+      pickerOpen,
+      setPickerOpen,
       toasts,
       toast,
 
@@ -272,19 +407,29 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
       },
 
       async answerQuestion(q, answer) {
+        const actor = requireMe();
+        if (!actor) return false;
         if (!USING_FIXTURES) {
-          await call<Question>("POST", `/api/questions/${q.id}/answer`, { answer, by: by() }).then((x) => upsert("question", x), fail);
-          return;
+          return await call<Question>("POST", `/api/questions/${q.id}/answer`, { answer, by: actor }).then(
+            (x) => {
+              upsert("question", x);
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          );
         }
         // Fixture mode mimics what the server and bridge would broadcast.
         const s = snap();
-        upsert("question", { ...q, status: "answered", answer, answered_by: by(), answered_at: nowIso() });
+        upsert("question", { ...q, status: "answered", answer, answered_by: actor, answered_at: nowIso() });
         const run = s?.runs.find((r) => r.id === q.run_id);
         const task = s?.tasks.find((t) => t.id === q.task_id);
         if (run) upsert("run", { ...run, status: "running" });
         if (task) upsert("task", { ...task, status: "in_progress", updated_at: nowIso() });
         const seq = (stateRef.current.events[q.run_id]?.at(-1)?.seq ?? -1) + 1;
-        const base = { run_id: q.run_id, tool: null, args: { by: by() }, files: [], cost_usd: 0 };
+        const base = { run_id: q.run_id, tool: null, args: { by: actor }, files: [], cost_usd: 0 };
         upsert("event", { ...base, id: newId("e"), seq, ts: nowIso(), kind: "answer", text: answer } satisfies RunEvent);
         setTimeout(
           () =>
@@ -299,12 +444,23 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
             } satisfies RunEvent),
           1200,
         );
+        return true;
       },
 
       async followUp(runId, text) {
+        const actor = requireMe();
+        if (!actor) return false;
         if (!USING_FIXTURES) {
-          await call("POST", `/api/runs/${runId}/follow_up`, { text, by: by() }).then(() => toast("Sent to the agent"), fail);
-          return;
+          return await call("POST", `/api/runs/${runId}/follow_up`, { text, by: actor }).then(
+            () => {
+              toast("Sent to the agent");
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          );
         }
         const seq = (stateRef.current.events[runId]?.at(-1)?.seq ?? -1) + 1;
         upsert("event", {
@@ -315,18 +471,31 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
           kind: "follow_up",
           text,
           tool: null,
-          args: { by: by() },
+          args: { by: actor },
           files: [],
           cost_usd: 0,
         } satisfies RunEvent);
+        return true;
       },
 
       async addNote(note) {
+        const actor = requireMe();
+        if (!actor) return false;
+        const payload: NewNote = { ...note, author_id: actor };
         if (!USING_FIXTURES) {
-          await call<StickyNote>("POST", "/api/notes", note).then((n) => upsert("note", n), fail);
-          return;
+          return await call<StickyNote>("POST", "/api/notes", payload).then(
+            (n) => {
+              upsert("note", n);
+              return true;
+            },
+            (e) => {
+              fail(e);
+              return false;
+            },
+          );
         }
-        upsert("note", { ...note, id: newId("n"), created_at: nowIso(), seen_at: null } satisfies StickyNote);
+        upsert("note", { ...payload, id: newId("n"), created_at: nowIso(), seen_at: null } satisfies StickyNote);
+        return true;
       },
 
       async seeNote(id) {
@@ -392,7 +561,7 @@ export function FactoryProvider({ children }: { children: ReactNode }) {
 
       loadFactory,
     };
-  }, [state, connection, me, toasts, toast, upsert, fail, loadEvents, loadFactory]);
+  }, [state, connection, me, setMe, pickerOpen, toasts, toast, upsert, fail, requireMe, loadEvents, loadFactory]);
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }

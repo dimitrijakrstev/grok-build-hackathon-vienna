@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { Harness, Run, ScoreResult, Teammate } from "@/lib/contract";
 import { HARNESS, initials, runBadge, tile, type Badge } from "@/lib/format";
-import { CURRENT_USER } from "@/lib/profile";
 import { useFactory } from "@/lib/useFactory";
 
 export function ImploaMark({ size = 22 }: { size?: number }) {
@@ -41,9 +40,9 @@ export function Avatar({
   );
 }
 
-export function useTeammate(id: string | null | undefined): Pick<Teammate, "id" | "name" | "role"> | undefined {
+export function useTeammate(id: string | null | undefined): Teammate | undefined {
   const { snapshot } = useFactory();
-  if (id === CURRENT_USER.id) return CURRENT_USER;
+  if (!id) return undefined;
   return snapshot?.teammates.find((t) => t.id === id);
 }
 
