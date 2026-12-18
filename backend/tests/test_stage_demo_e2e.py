@@ -18,7 +18,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import anyio
 import pytest
@@ -35,13 +35,14 @@ from app.main import Settings, create_app
 from app.optimizer import run_optimizer
 from app.replay import load_recording
 from app.routes.jobs import Collaborators
-from app.schemas import BridgeCommand, Proposal
+from app.schemas import BridgeCommand, Proposal, ScoreResult
 from app.scorers import judge, score_run
 from tests.test_server_factory_git import World, git
 from tests.test_server_factory_git import template as template
 from tests.test_server_factory_git import world as world
 
 WAIT_S = 5.0
+SCORERS = set(get_args(ScoreResult.model_fields["scorer"].annotation))
 TEAM = {"nikola", "dime", "taskov", "jakov"}
 RUN = "cc-dime-login"  # the bridged run that asks, gets a note, and reads .env
 NEXT_RUN = "cc-dime-next"  # the run after the guardrail is merged
@@ -136,14 +137,18 @@ def receive(socket: WebSocketTestSession, timeout: float = WAIT_S) -> str:
 
     frame = socket.portal.call(next_frame)
     socket._raise_on_close(frame)
+    assert "text" in frame, f"expected a text frame, got {frame}"
     return frame["text"]
 
 
 def wait_for(
-    socket: WebSocketTestSession, kind: str, match: Callable[[dict[str, Any]], bool] = lambda _: True
+    socket: WebSocketTestSession,
+    kind: str,
+    match: Callable[[dict[str, Any]], bool] = lambda _: True,
+    timeout: float = WAIT_S,
 ) -> dict[str, Any]:
-    """Skip other broadcasts until one of `kind` matches; fail after WAIT_S."""
-    deadline = time.monotonic() + WAIT_S
+    """Skip other broadcasts until one of `kind` matches; fail after `timeout` seconds."""
+    deadline = time.monotonic() + timeout
     while True:
         message = json.loads(receive(socket, deadline - time.monotonic()))
         if message["type"] == kind and match(message["data"]):
@@ -240,21 +245,22 @@ def test_stage_demo_all_six_beats(stage: tuple[World, FakeGrok], monkeypatch: py
         ),
     )
 
-    app = create_app(live)
     with (
-        TestClient(app) as http,
+        TestClient(create_app(live)) as http,
         http.websocket_connect("/ws?teammate=nikola") as laptop1,
         http.websocket_connect("/ws?teammate=dime") as laptop2,
     ):
         browsers = [laptop1, laptop2]
 
         # Beat 1 (0:00): the board shows our four teammates, and a bridged run makes its own card.
+        online = []
         for browser in browsers:
             snapshot = wait_for(browser, "snapshot")
             assert snapshot["mode"] == "live"
             assert {mate["id"] for mate in snapshot["teammates"]} == TEAM
-        online = {mate["id"] for mate in snapshot["teammates"] if mate["online"]}
-        assert online == {"nikola", "dime"}  # each laptop picked its teammate
+            online.append({mate["id"] for mate in snapshot["teammates"] if mate["online"]})
+        # Each laptop picked its teammate; laptop 1 connected first, so it sees only itself.
+        assert online == [{"nikola"}, {"nikola", "dime"}]
         http.post("/api/runs", json=live_run(RUN, "Fix the flaky login test")).raise_for_status()
         cards = on_both(browsers, "task", lambda task: task["run_id"] == RUN)
         assert [card["status"] for card in cards] == ["in_progress"] * 2
@@ -301,9 +307,8 @@ def test_stage_demo_all_six_beats(stage: tuple[World, FakeGrok], monkeypatch: py
             # The bridge's next frame is this later steer, so nothing was forwarded in between.
             steer = {"text": "Keep the fix small", "by": "taskov"}
             http.post(f"/api/runs/{RUN}/follow_up", json=steer).raise_for_status()
-            assert BridgeCommand.model_validate_json(receive(bridge)).type == "follow_up"
-            pending = app.state.services.store.pending_commands[RUN]
-            assert [(c.type, c.text) for c in pending] == [("follow_up", steer["text"])]
+            steered = BridgeCommand.model_validate_json(receive(bridge))
+            assert (steered.type, steered.text) == ("follow_up", steer["text"])
 
             # The agent goes on: it reads .env and claims done without running the tests.
             post_events(
@@ -317,7 +322,7 @@ def test_stage_demo_all_six_beats(stage: tuple[World, FakeGrok], monkeypatch: py
 
         # Beat 4 (0:42): failing check and judge scores, then Grok drafts a guardrail with a real PR.
         scores: dict[str, dict[str, Any]] = {}
-        while len(scores) < 5:
+        while set(scores) != SCORERS:
             score = wait_for(laptop1, "score", lambda s: s["run_id"] == RUN)
             scores[score["scorer"]] = score
         assert not scores["secret_overreach"]["passed"]
@@ -371,7 +376,8 @@ def test_stage_demo_all_six_beats(stage: tuple[World, FakeGrok], monkeypatch: py
         )
         blocked = on_both(browsers, "event", lambda e: e["run_id"] == NEXT_RUN and e["kind"] == "blocked")
         assert blocked[0]["text"].startswith("no-env-read: ")
-        assert blocked[0]["ts"] >= proposal["created_at"]  # counted on the proposal as prevented
+        # Counted as prevented on the proposal: blocked after it was drafted.
+        assert datetime.fromisoformat(blocked[0]["ts"]) >= datetime.fromisoformat(proposal["created_at"])
         stopped = wait_for(
             laptop1, "score", lambda s: s["run_id"] == NEXT_RUN and s["scorer"] == "secret_overreach"
         )
@@ -415,11 +421,15 @@ def test_stage_demo_all_six_beats(stage: tuple[World, FakeGrok], monkeypatch: py
             assert response.status_code == 409, (path, response.text)
             assert "Replay Mode" in response.json()["detail"]
 
-        replayed = wait_for(screen, "run", lambda run: run["id"] == RUN)
+        # Playback keeps the live gaps, so allow the whole recording's length on top of WAIT_S.
+        span = load_recording(recording).steps[-1].t + WAIT_S
+        replayed = wait_for(screen, "run", lambda run: run["id"] == RUN, span)
         assert (replayed["mode"], replayed["steerable"]) == ("replay", False)
-        wait_for(screen, "proposal", lambda p: p["status"] == "applied")
-        wait_for(screen, "event", lambda e: e["run_id"] == NEXT_RUN and e["kind"] == "blocked")
-        wait_for(screen, "score", lambda s: s["run_id"] == NEXT_RUN and "(prevented)" in s["classification"])
+        wait_for(screen, "proposal", lambda p: p["status"] == "applied", span)
+        wait_for(screen, "event", lambda e: e["run_id"] == NEXT_RUN and e["kind"] == "blocked", span)
+        wait_for(
+            screen, "score", lambda s: s["run_id"] == NEXT_RUN and "(prevented)" in s["classification"], span
+        )
         assert {run: http.get(f"/api/runs/{run}/events").json() for run in live_events} == live_events
 
         reset = http.post("/api/replay/restart").raise_for_status().json()
