@@ -470,7 +470,8 @@ class CodexDriver:
 
     Flags verified on codex-cli 0.179.0. First turn: `codex exec --json --skip-git-repo-check
     -s workspace-write [-m model] -C <cwd> -`; later turns: `codex exec resume --json
-    --skip-git-repo-check [-m model] <thread_id> -` (`resume` has no `-s`; it inherits). The
+    --skip-git-repo-check -c sandbox_mode="workspace-write" [-m model] <thread_id> -` (`resume`
+    has no `-s` and falls back to read-only without the `-c`; verified live). The
     prompt goes on stdin (`-`) so no text is ever parsed as a flag. A turn ends when the process
     exits after `turn.completed`; its final text is the last `agent_message` with phase
     `final_answer` (else the last `agent_message`).
@@ -513,6 +514,8 @@ class CodexDriver:
                 "resume",
                 "--json",
                 "--skip-git-repo-check",
+                "-c",  # `resume` has no `-s` and doesn't keep the first turn's sandbox
+                f'sandbox_mode="{self.sandbox}"',
                 *model,
                 self.thread_id,
                 "-",

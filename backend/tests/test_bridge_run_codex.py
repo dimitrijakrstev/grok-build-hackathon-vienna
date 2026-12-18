@@ -171,6 +171,8 @@ async def test_a_question_is_answered_through_exec_resume(codex):
         "resume",
         "--json",
         "--skip-git-repo-check",
+        "-c",
+        'sandbox_mode="workspace-write"',
         "-m",
         "gpt-test",
         "th-1",
