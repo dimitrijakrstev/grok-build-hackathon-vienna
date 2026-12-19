@@ -200,6 +200,20 @@ function RunDetail() {
             className="flex min-h-0 flex-col border-l border-line max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:border-l-0 max-lg:bg-card max-lg:pt-[env(safe-area-inset-top)] max-lg:pr-[env(safe-area-inset-right)] max-lg:pl-[env(safe-area-inset-left)]"
             // A tap on a step link closes the sheet, so the page can scroll to that step.
             onClick={(e) => sheet && (e.target as HTMLElement).closest('a[href^="#"]') && setDrawer(false)}
+            // As a full-screen sheet it keeps Tab inside, like any modal dialog.
+            onKeyDown={(e) => {
+              if (!sheet || e.key !== "Tab") return;
+              const items = [...e.currentTarget.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), textarea, select")].filter((x) => x.offsetParent !== null);
+              const first = items[0];
+              const last = items[items.length - 1];
+              if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last?.focus();
+              } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first?.focus();
+              }
+            }}
           >
             <div className="flex items-center gap-2 py-1 pr-2 pl-4 lg:hidden">
               <p className="min-w-0 flex-1 truncate text-[17px] font-semibold">Session details</p>

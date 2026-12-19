@@ -165,12 +165,13 @@ export function Modal({ onClose, title, children, wide }: { onClose: () => void;
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   const box = useRef<HTMLDivElement>(null);
+  // Read while rendering: a field inside with autoFocus takes focus before any effect runs.
+  const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
   useEffect(() => {
     // Phones and tablets scroll the document: hold it still behind the dialog,
     // move focus into it and give focus back to whatever opened it.
     if (!window.matchMedia(NARROW).matches) return;
     const unlock = lockScroll();
-    const opener = document.activeElement as HTMLElement | null;
     const el = box.current;
     if (el && !el.contains(document.activeElement))
       (el.querySelector<HTMLElement>("[data-autofocus]") ?? el.querySelector<HTMLElement>("input, textarea, select") ?? el.querySelector<HTMLElement>("button"))?.focus();
@@ -179,7 +180,7 @@ export function Modal({ onClose, title, children, wide }: { onClose: () => void;
       if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body || el?.contains(document.activeElement)))
         opener.focus();
     };
-  }, []);
+  }, [opener]);
   // Portal to <body>: an animated (transformed) ancestor would otherwise trap the
   // fixed overlay, and a diff row would hand it its monospace font and colour.
   return createPortal(
