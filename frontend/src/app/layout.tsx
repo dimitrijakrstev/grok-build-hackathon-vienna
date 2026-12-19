@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "@fontsource/instrument-sans/400.css";
 import "@fontsource/instrument-sans/500.css";
 import "@fontsource/instrument-sans/600.css";
@@ -11,6 +11,13 @@ import { FactoryProvider } from "@/lib/useFactory";
 export const metadata: Metadata = {
   title: "Imploa Factory",
   description: "See what your team and its AI agents are doing, what needs a decision, and what it costs.",
+};
+
+/** Edge to edge on phones with a notch; the shell pads itself with env(safe-area-inset-*). */
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 /** Runs before first paint, so a saved dark theme never flashes light. Key and values: ThemeToggle in Shell. */

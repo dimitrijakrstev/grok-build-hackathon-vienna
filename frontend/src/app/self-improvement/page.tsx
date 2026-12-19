@@ -51,7 +51,7 @@ export default function SelfImprovementPage() {
         </button>
       </PageHead>
 
-      <div className="flex flex-col gap-6 p-7">
+      <div className="flex flex-col gap-6 p-7 max-lg:gap-5 max-lg:p-4">
         <ol className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[15px] font-medium text-ink-2" aria-label="How a fix happens">
           {["What went wrong", "Grok's proposed fix", "A person approves and merges"].map((step, i) => (
             <li key={step} className="flex items-center gap-3">
@@ -71,7 +71,7 @@ export default function SelfImprovementPage() {
           <Stat label="Spent on Grok fixes" value={usd(spent)} />
         </div>
 
-        <div className="flex gap-1">
+        <div className="flex gap-1 max-md:flex-wrap">
           {TABS.map((t) => (
             <button key={t} type="button" aria-pressed={tab === t} className={`pill ${tab === t ? "pill-active" : ""}`} onClick={() => setTab(t)}>
               {t}
@@ -107,12 +107,12 @@ function Stat({ label, value, tone }: { label: string; value: number | string; t
 
 function Drafting() {
   return (
-    <div className="card rise flex flex-col gap-4 border-blue-line p-6" role="status" aria-live="polite">
+    <div className="card rise flex flex-col gap-4 border-blue-line p-6 max-md:p-4" role="status" aria-live="polite">
       <div className="flex items-center gap-3 text-lg font-semibold">
         <Spinner size={22} /> Grok is reading the failed sessions and the current playbook…
       </div>
       <p className="-mt-2 text-[15px] text-ink-3">It drafts a fix and opens a pull request on GitHub for you to review.</p>
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-2 gap-6 max-sm:grid-cols-1 max-sm:gap-3">
         <Skeleton className="h-24" />
         <Skeleton className="h-24" />
       </div>
@@ -147,8 +147,8 @@ function ProposalCard({ p }: { p: Proposal }) {
 
   return (
     <article className="card rise overflow-hidden">
-      <header className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-4">
-        <div className="min-w-0 flex-1">
+      <header className="flex flex-wrap items-center gap-3 border-b border-line px-6 py-4 max-md:px-4">
+        <div className="min-w-0 flex-1 max-md:basis-full">
           <h2 className="text-xl font-semibold">{p.status === "failed" && !p.unified_diff ? "Grok couldn't finish a fix" : p.title}</h2>
           <p className="text-[15px] text-ink-3 tabular-nums">
             Changes: {KIND[p.kind]} · <span className="font-mono">{p.target_file}</span> · {ago(p.created_at, now)} · Grok cost {usd(p.grok_cost_usd)}
@@ -170,25 +170,25 @@ function ProposalCard({ p }: { p: Proposal }) {
         ) : p.status === "rejected" ? (
           <span className="badge h-9 px-3.5">Turned down</span>
         ) : (
-          <button className="btn btn-primary h-11 px-5 text-base" disabled={applying || p.pr_number === null || snapshot?.mode === "replay"} onClick={apply}>
+          <button className="btn btn-primary h-11 px-5 text-base max-md:w-full" disabled={applying || p.pr_number === null || snapshot?.mode === "replay"} onClick={apply}>
             {applying ? <Spinner /> : <Check size={18} />}{" "}
             {applying ? "Merging fix…" : p.pr_number === null ? "No pull request to merge yet" : "Approve & Merge Fix"}
           </button>
         )}
       </header>
 
-      <div className="grid grid-cols-2 divide-x divide-line border-b border-line max-lg:grid-cols-1 max-lg:divide-x-0">
-        <div className="px-6 py-5">
+      <div className="grid grid-cols-2 divide-x divide-line border-b border-line max-lg:grid-cols-1 max-lg:divide-x-0 max-lg:divide-y">
+        <div className="px-6 py-5 max-md:px-4">
           <h3 className="mb-2 font-semibold text-red">What went wrong</h3>
           <p className="text-lg leading-relaxed break-words">{p.problem}</p>
         </div>
-        <div className="px-6 py-5">
+        <div className="px-6 py-5 max-md:px-4">
           <h3 className="mb-2 font-semibold text-blue">Grok&apos;s proposed fix</h3>
           <p className="text-lg leading-relaxed break-words whitespace-pre-line">{p.solution || "No fix was produced."}</p>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-canvas px-6 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-canvas px-6 py-3 max-md:px-4">
         {cluster && (
           <>
             <span className="badge badge-red tabular-nums">
@@ -198,7 +198,7 @@ function ProposalCard({ p }: { p: Proposal }) {
               const r = snapshot?.runs.find((x) => x.id === id);
               const t = snapshot?.teammates.find((x) => x.id === r?.teammate_id);
               return (
-                <Link key={id} href={`/runs/detail?id=${encodeURIComponent(id)}`} className="badge bg-card pl-1 hover:bg-hover" title={r?.title}>
+                <Link key={id} href={`/runs/detail?id=${encodeURIComponent(id)}`} className="badge bg-card pl-1 hover:bg-hover max-lg:h-11 max-lg:pl-1.5" title={r?.title}>
                   <Avatar teammate={t} size={22} /> {t?.name ?? "Session"}
                 </Link>
               );
@@ -207,13 +207,13 @@ function ProposalCard({ p }: { p: Proposal }) {
         )}
         <span className="flex-1" />
         {p.pr_url && (
-          <a href={p.pr_url} target="_blank" rel="noreferrer" className="btn border-ink font-semibold">
+          <a href={p.pr_url} target="_blank" rel="noreferrer" className="btn border-ink font-semibold max-md:w-full">
             <GitPullRequest size={17} /> {p.pr_number ? `Review pull request #${p.pr_number}` : "Review pull request"} <ExternalLink size={15} />
           </a>
         )}
       </div>
 
-      <div className="flex flex-col gap-3 px-6 py-5">
+      <div className="flex flex-col gap-3 px-6 py-5 max-md:px-4">
         {p.status === "needs_review" && (
           <p className="text-[15px] text-ink-3">
             {snapshot?.mode === "replay"

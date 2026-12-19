@@ -24,7 +24,7 @@ export default function AdminPage() {
   return (
     <>
       <PageHead title="Stage Controls" sub="Run the demo, see who is online and what Grok has cost" />
-      <div className="flex max-w-5xl flex-col gap-6 p-7">
+      <div className="flex max-w-5xl flex-col gap-6 p-7 max-lg:gap-5 max-lg:p-4">
         <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2">
           <Stat label="Showing" value={USING_FIXTURES ? "Sample data" : replay ? "Recording" : "Live work"} />
           <Stat label="Connection" value={CONNECTION[connection].label} cls={CONNECTION[connection].cls} />
@@ -35,19 +35,19 @@ export default function AdminPage() {
         <RestartReplay replay={replay} />
 
         <section className="card">
-          <h2 className="border-b border-line px-6 py-4 text-lg font-semibold tracking-tight">Team</h2>
+          <h2 className="border-b border-line px-6 py-4 text-lg font-semibold tracking-tight max-md:px-4">Team</h2>
           <ul className="divide-y divide-line">
             {snapshot.teammates.map((t) => (
-              <li key={t.id} className="flex items-center gap-4 px-6 py-3.5">
+              <li key={t.id} className="flex items-center gap-4 px-6 py-3.5 max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-0.5 max-md:px-4">
                 <span className="relative">
                   <Avatar teammate={t} size={38} />
                   {t.online && <span className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full bg-green ring-2 ring-card" />}
                 </span>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 max-md:basis-[calc(100%-3.25rem)]">
                   <p className="font-medium">{t.name}</p>
                   <p className="text-[15px] text-ink-3">{t.role}</p>
                 </div>
-                <span className={`text-[15px] tabular-nums ${t.online ? "font-medium text-green" : "text-ink-3"}`}>
+                <span className={`text-[15px] tabular-nums max-md:pl-[50px] ${t.online ? "font-medium text-green" : "text-ink-3"}`}>
                   {t.online ? "Online" : t.last_seen ? `Last seen ${ago(t.last_seen, now)}` : "Offline"}
                 </span>
               </li>
@@ -56,13 +56,13 @@ export default function AdminPage() {
         </section>
 
         <section className="card divide-y divide-line">
-          <h2 className="px-6 py-4 text-lg font-semibold tracking-tight">This board</h2>
-          <div className="flex items-center gap-3 px-6 py-4">
-            <span className="w-36 shrink-0 text-[15px] text-ink-3">Server address</span>
-            <span className="min-w-0 flex-1 truncate text-base">{USING_FIXTURES ? "None, showing sample data" : apiUrl()}</span>
+          <h2 className="px-6 py-4 text-lg font-semibold tracking-tight max-md:px-4">This board</h2>
+          <div className="flex items-center gap-3 px-6 py-4 max-md:px-4">
+            <span className="w-36 shrink-0 text-[15px] text-ink-3 max-md:w-28">Server address</span>
+            <span className="min-w-0 flex-1 truncate text-base max-md:break-words max-md:whitespace-normal">{USING_FIXTURES ? "None, showing sample data" : apiUrl()}</span>
           </div>
-          <Link href="/factory" className="flex items-center gap-3 px-6 py-4 transition-colors hover:bg-hover">
-            <span className="w-36 shrink-0 text-[15px] text-ink-3">Playbook</span>
+          <Link href="/factory" className="flex items-center gap-3 px-6 py-4 transition-colors hover:bg-hover max-md:px-4">
+            <span className="w-36 shrink-0 text-[15px] text-ink-3 max-md:w-28">Playbook</span>
             <span className="flex-1 text-base">See how our agents should work</span>
             <ArrowRight size={17} className="text-ink-3" aria-hidden />
           </Link>
@@ -101,8 +101,8 @@ function RestartReplay({ replay }: { replay: boolean }) {
   };
 
   return (
-    <section className="card flex flex-wrap items-center gap-x-6 gap-y-4 p-6">
-      <div className="min-w-0 flex-1">
+    <section className="card flex flex-wrap items-center gap-x-6 gap-y-4 p-6 max-md:p-4">
+      <div className="min-w-0 flex-1 max-md:basis-full">
         <h2 className="text-lg font-semibold tracking-tight">Replay</h2>
         <p className="text-[15px] text-ink-3">
           {USING_FIXTURES
@@ -112,7 +112,7 @@ function RestartReplay({ replay }: { replay: boolean }) {
               : "The board is showing live work, so there is no recording to restart. This button works when the server is started in replay mode."}
         </p>
       </div>
-      <button type="button" className="btn btn-primary h-11 px-5 text-base" disabled={!replay || USING_FIXTURES || busy} onClick={restart}>
+      <button type="button" className="btn btn-primary h-11 px-5 text-base max-md:w-full" disabled={!replay || USING_FIXTURES || busy} onClick={restart}>
         {busy ? <Spinner /> : <RotateCcw size={18} aria-hidden />} {busy ? "Restarting…" : "Restart replay"}
       </button>
       <div role="status" aria-live="polite" className={result ? "w-full" : "sr-only"}>

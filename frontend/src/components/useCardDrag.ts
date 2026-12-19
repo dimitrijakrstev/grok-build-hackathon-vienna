@@ -5,6 +5,7 @@
 
 import { useCallback, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Task, TaskStatus } from "@/lib/contract";
+import { NARROW } from "./ui";
 
 export interface CardDrag {
   task: Task;
@@ -30,6 +31,8 @@ export function useCardDrag(onDrop: (task: Task, to: TaskStatus) => void) {
   const begin = useCallback(
     (e: ReactPointerEvent<HTMLElement>, task: Task) => {
       if (e.button !== 0 || (e.target as HTMLElement).closest("button, input, textarea")) return;
+      // On phones and tablets a finger scrolls the page; cards move through their "Move or reassign" menu.
+      if (e.pointerType === "touch" && window.matchMedia(NARROW).matches) return;
       // React also bubbles events from dialogs the card opened, which sit elsewhere in the page.
       if (!e.currentTarget.contains(e.target as Node)) return;
       const rect = e.currentTarget.getBoundingClientRect();

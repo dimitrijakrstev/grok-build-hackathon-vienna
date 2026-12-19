@@ -30,7 +30,7 @@ function PersonStats() {
     return (
       <>
         <PageHead title="Personal stats" sub="Choose a person to see their work" />
-        <div className="flex flex-col gap-8 p-8">
+        <div className="flex flex-col gap-8 p-8 max-lg:gap-6 max-lg:p-4">
           <PeopleTabs active={id ?? ""} />
           <Empty title="This person isn't on the team" hint="Choose a name above." icon={<UserRound size={28} />} />
         </div>
@@ -56,7 +56,7 @@ function PersonStats() {
       <PageHead title={person.name} sub={`${person.role} · ${presence}`}>
         <Avatar teammate={person} size={44} />
       </PageHead>
-      <div className="flex max-w-6xl flex-col gap-8 p-8">
+      <div className="flex max-w-6xl flex-col gap-8 p-8 max-lg:gap-6 max-lg:p-4">
         <PeopleTabs active={person.id} />
 
         <div className="grid grid-cols-3 gap-4 max-lg:grid-cols-2 max-sm:grid-cols-1">
@@ -90,16 +90,16 @@ function PersonStats() {
             <ul className="flex flex-col divide-y divide-line">
               {runs.slice(0, 8).map((r) => (
                 <li key={r.id}>
-                  <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className="-mx-3 flex items-center gap-4 rounded-xl px-3 py-3 transition-colors hover:bg-hover">
+                  <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}`} className="-mx-3 flex items-center gap-4 rounded-xl px-3 py-3 transition-colors hover:bg-hover max-sm:flex-wrap max-sm:gap-y-1">
                     <ScoreRing scores={scores.filter((s) => s.run_id === r.id)} size={32} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-base font-medium">{r.title}</span>
+                    <span className="min-w-0 flex-1 max-sm:basis-[calc(100%-3rem)]">
+                      <span className="block truncate text-base font-medium max-sm:line-clamp-2 max-sm:whitespace-normal">{r.title}</span>
                       <span className="block truncate text-[15px] text-ink-3">
                         {STATUS_LABEL[r.status]} · {HARNESS[r.harness] ?? r.harness}
                       </span>
                     </span>
-                    <span className="font-semibold tabular-nums">{usd(r.cost_usd)}</span>
-                    <span className="w-24 text-right text-[15px] text-ink-3 tabular-nums">{ago(r.started_at, now)}</span>
+                    <span className="font-semibold tabular-nums max-sm:pl-12">{usd(r.cost_usd)}</span>
+                    <span className="w-24 text-right text-[15px] text-ink-3 tabular-nums max-sm:ml-auto max-sm:w-auto">{ago(r.started_at, now)}</span>
                   </Link>
                 </li>
               ))}

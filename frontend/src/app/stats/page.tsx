@@ -23,7 +23,7 @@ export default function StatsPage() {
   return (
     <>
       <PageHead title="Spend & Impact" sub="What the team's AI work costs, what went wrong, and who did what" />
-      <div className="flex max-w-6xl flex-col gap-8 p-8">
+      <div className="flex max-w-6xl flex-col gap-8 p-8 max-lg:gap-6 max-lg:p-4">
         <PeopleTabs active={null} />
         <section className="flex flex-col gap-3">
           <h2 className="eyebrow">Team · all work on the board</h2>

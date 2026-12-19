@@ -59,7 +59,7 @@ export default function ScorersPage() {
         </button>
       </PageHead>
 
-      <div className="flex flex-col gap-7 p-7">
+      <div className="flex flex-col gap-7 p-7 max-lg:gap-6 max-lg:p-4">
         {snapshot.clusters.length > 0 && (
           <section className="flex flex-col gap-3">
             <div>
@@ -67,9 +67,9 @@ export default function ScorersPage() {
               <p className="text-[15px] text-ink-3">Sessions that failed the same check, grouped together.</p>
             </div>
             {snapshot.clusters.map((c) => (
-              <div key={c.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-red-line bg-red-bg px-5 py-4">
-                <span className="size-3 shrink-0 rounded-full bg-red" />
-                <div className="min-w-0 flex-1">
+              <div key={c.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-red-line bg-red-bg px-5 py-4 max-md:gap-3 max-md:px-4">
+                <span className="size-3 shrink-0 rounded-full bg-red max-md:mt-2 max-md:self-start" />
+                <div className="min-w-0 flex-1 max-md:basis-[calc(100%-1.5rem)]">
                   <p className="text-lg font-semibold text-red">{c.title}</p>
                   <p className="text-[15px] text-ink-2 tabular-nums">
                     {c.run_ids.length} {c.run_ids.length === 1 ? "session" : "sessions"} · {c.teammate_ids.length}{" "}
@@ -84,7 +84,7 @@ export default function ScorersPage() {
                       <Link
                         key={id}
                         href={`/runs/detail?id=${encodeURIComponent(id)}`}
-                        className="badge h-9 border-red-line bg-card pl-1 text-red hover:bg-red-bg"
+                        className="badge h-9 border-red-line bg-card pl-1 text-red hover:bg-red-bg max-lg:h-11 max-lg:pl-1.5"
                         title={r?.title}
                       >
                         <Avatar teammate={t} size={26} /> {t?.name ?? "Session"}
@@ -112,7 +112,7 @@ export default function ScorersPage() {
                 <p className="text-[15px] text-ink-3">{group.text}</p>
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-3 max-lg:grid-cols-2">
+            <div className="grid grid-cols-3 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
               {group.names.map((name) => {
                 const results = snapshot.scores.filter((s) => s.scorer === name);
                 const failing = results.filter((s) => !s.passed).length;
@@ -167,14 +167,14 @@ export default function ScorersPage() {
                 const fails = rs.filter((s) => !s.passed && (!only || s.scorer === only));
                 const owner = snapshot.teammates.find((t) => t.id === r.teammate_id);
                 return (
-                  <li key={r.id} className={`flex items-start gap-4 px-5 py-4 ${fails.length ? "border-l-4 border-l-red" : "border-l-4 border-l-transparent"}`}>
+                  <li key={r.id} className={`flex items-start gap-4 px-5 py-4 max-md:gap-3 max-md:px-4 ${fails.length ? "border-l-4 border-l-red" : "border-l-4 border-l-transparent"}`}>
                     <ScoreRing scores={rs} size={40} />
                     <div className="min-w-0 flex-1">
                       <Link
                         href={`/runs/detail?id=${encodeURIComponent(r.id)}`}
-                        className="flex items-center gap-1.5 text-base font-semibold hover:underline"
+                        className="flex items-center gap-1.5 text-base font-semibold hover:underline max-lg:min-h-11"
                       >
-                        <span className="truncate">{r.title}</span>
+                        <span className="truncate max-md:line-clamp-2 max-md:whitespace-normal">{r.title}</span>
                         <ArrowRight size={16} className="shrink-0 text-ink-3" />
                       </Link>
                       {fails.length === 0 ? (
@@ -186,7 +186,7 @@ export default function ScorersPage() {
                               <span className="badge badge-red font-semibold">Failed · {SCORERS[s.scorer].label}</span>
                               <span className="text-[15px] font-medium">{s.classification}</span>
                               {s.evidence[0] && (
-                                <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}#step-${s.evidence[0].event_id}`} className="rounded-md bg-hover px-2 py-0.5 font-mono text-[15px] text-ink-2 hover:bg-line" title="Show the moment it happened">
+                                <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}#step-${s.evidence[0].event_id}`} className="rounded-md bg-hover px-2 py-0.5 font-mono text-[15px] text-ink-2 hover:bg-line max-lg:inline-flex max-lg:min-h-11 max-lg:items-center max-md:[overflow-wrap:anywhere]" title="Show the moment it happened">
                                   {s.evidence[0].excerpt}
                                 </Link>
                               )}

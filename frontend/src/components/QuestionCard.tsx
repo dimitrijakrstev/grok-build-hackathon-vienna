@@ -109,7 +109,7 @@ export function QuestionCard({ question, steerable }: { question: Question; stee
     );
 
   return (
-    <div className="glow rise rounded-2xl border-2 bg-card p-5">
+    <div className="glow rise rounded-2xl border-2 bg-card p-5 max-md:p-4">
       <div className="mb-2 flex items-center gap-2 text-base font-semibold text-decide">
         <MessageCircleQuestion size={20} /> Needs your decision · asked {ago(question.created_at, now)}
       </div>

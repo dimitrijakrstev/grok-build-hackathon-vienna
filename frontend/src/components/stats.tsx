@@ -110,14 +110,15 @@ export function Gauge({ clean, total }: { clean: number; total: number }) {
 export function Bars({ rows, empty, color = "var(--chart-1)", max: fullBar }: { rows: Row[]; empty?: string | false; color?: string; max?: number }) {
   if (empty) return <NoData>{empty}</NoData>;
   const max = fullBar ?? Math.max(0, ...rows.map((r) => r.value));
+  // Phones: name and value on one line, the bar under them at full width.
   return (
-    <ul className="grid grid-cols-[minmax(0,10rem)_minmax(3rem,1fr)_auto] gap-x-4 gap-y-3 text-base">
+    <ul className="grid grid-cols-[minmax(0,10rem)_minmax(3rem,1fr)_auto] gap-x-4 gap-y-3 text-base max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-y-4">
       {rows.map((r) => (
-        <li key={r.key} className="col-span-3 grid grid-cols-subgrid items-center">
+        <li key={r.key} className="col-span-3 grid grid-cols-subgrid items-center max-sm:col-span-2 max-sm:gap-y-1.5">
           <span className="truncate font-medium" title={r.label}>
             {r.label}
           </span>
-          <span className="h-2.5 overflow-hidden rounded-full bg-hover" aria-hidden>
+          <span className="h-2.5 overflow-hidden rounded-full bg-hover max-sm:order-last max-sm:col-span-2" aria-hidden>
             {r.value > 0 && <span className="block h-full rounded-full" style={{ background: color, width: `${Math.max(3, (r.value / max) * 100)}%` }} />}
           </span>
           <span className="text-right font-semibold whitespace-nowrap tabular-nums">{r.text}</span>

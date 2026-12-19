@@ -334,6 +334,47 @@ body.dragging-card * {
   animation: label-in 0.16s ease-out 0.18s both;
 }
 
+/* Phones and tablets (below lg). Unlayered, so these beat utilities such as size-8 or h-9.
+   Desktop never sees any of it. */
+@media (width < 64rem) {
+  /* The document scrolls, not a box inside it. */
+  html,
+  body {
+    height: auto;
+    min-height: 100%;
+  }
+  body {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Thumb-sized controls: at least 44 by 44. */
+  .btn,
+  .btn-sm,
+  .pill {
+    min-height: 44px;
+  }
+  .btn-sm {
+    height: 44px;
+  }
+  .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .pill {
+    height: auto;
+  }
+  /* 16px stops iOS Safari zooming into a focused field. */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  /* Hover-only actions stay visible on touch screens. */
+  .touch-reveal {
+    opacity: 1 !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sidebar-label,
   .glow,

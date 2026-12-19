@@ -8,7 +8,7 @@ import { COLUMNS, ago } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
 import { NoteCount, PinNoteButton } from "./notes";
 import { QuickReplies } from "./QuestionCard";
-import { Avatar, HarnessBadge, ModeBadge, ScoreRing, useTeammate } from "./ui";
+import { Avatar, HarnessBadge, Modal, ModeBadge, ScoreRing, useNarrow, useTeammate } from "./ui";
 
 export function TaskCard({
   task,
@@ -23,6 +23,7 @@ export function TaskCard({
   const { snapshot, events, patchTask } = useFactory();
   const now = useNow();
   const [menu, setMenu] = useState(false);
+  const narrow = useNarrow();
   const assignee = useTeammate(task.assignee_id);
   const run = snapshot?.runs.find((r) => r.id === task.run_id);
   const scores = snapshot?.scores.filter((s) => s.run_id === run?.id) ?? [];
@@ -87,8 +88,43 @@ export function TaskCard({
         {run && <ScoreRing scores={scores} size={32} />}
         <NoteCount notes={notes} />
         <span className="flex-1" />
-        <span className="tabular-nums">{ago(task.updated_at, now)}</span>
+        {/* Phones and tablets show the card's actions at all times, in this corner. */}
+        <span className={`tabular-nums ${floating ? "" : "max-lg:mr-[100px]"}`}>{ago(task.updated_at, now)}</span>
       </div>
+    </>
+  );
+
+  const menuItems = (
+    <>
+      <p className="px-3 py-1.5 text-[15px] text-ink-3">Move to</p>
+      {COLUMNS.filter((c) => c.status !== task.status).map((c, i) => (
+        <button
+          key={c.status}
+          data-autofocus={i === 0 || undefined}
+          className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover max-lg:min-h-11 max-lg:text-base"
+          onClick={() => {
+            patchTask(task.id, { status: c.status });
+            setMenu(false);
+          }}
+        >
+          {c.label}
+        </button>
+      ))}
+      <p className="mt-1 border-t border-line px-3 pt-2.5 pb-1.5 text-[15px] text-ink-3">Assign to</p>
+      {snapshot?.teammates
+        .filter((t) => t.id !== task.assignee_id)
+        .map((t) => (
+          <button
+            key={t.id}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[15px] hover:bg-hover max-lg:min-h-11 max-lg:text-base"
+            onClick={() => {
+              patchTask(task.id, { assignee_id: t.id });
+              setMenu(false);
+            }}
+          >
+            <Avatar teammate={t} size={24} /> {t.name}
+          </button>
+        ))}
     </>
   );
 
@@ -118,44 +154,23 @@ export function TaskCard({
           "p-4",
         )
       )}
-      <div className={`${floating ? "hidden" : ""} absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100`}>
+      <div className={`${floating ? "hidden" : ""} touch-reveal absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-lg:bottom-1.5 max-lg:bg-transparent`}>
         <PinNoteButton compact anchor={{ kind: "task", task_id: task.id, run_id: run?.id ?? null }} defaultFor={task.assignee_id} where="this task" />
         <div className="relative">
-          <button className="icon-btn size-8 bg-card" title="Move or reassign" onClick={() => setMenu((m) => !m)}>
+          <button className="icon-btn size-8 bg-card" title="Move or reassign" aria-label="Move or reassign" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
             <MoreHorizontal size={16} />
           </button>
-          {menu && (
-            <div className="card absolute right-0 bottom-10 z-20 w-60 p-1.5 shadow-lg" onMouseLeave={() => setMenu(false)}>
-              <p className="px-3 py-1.5 text-[15px] text-ink-3">Move to</p>
-              {COLUMNS.filter((c) => c.status !== task.status).map((c) => (
-                <button
-                  key={c.status}
-                  className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover"
-                  onClick={() => {
-                    patchTask(task.id, { status: c.status });
-                    setMenu(false);
-                  }}
-                >
-                  {c.label}
-                </button>
-              ))}
-              <p className="mt-1 border-t border-line px-3 pt-2.5 pb-1.5 text-[15px] text-ink-3">Assign to</p>
-              {snapshot?.teammates
-                .filter((t) => t.id !== task.assignee_id)
-                .map((t) => (
-                  <button
-                    key={t.id}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[15px] hover:bg-hover"
-                    onClick={() => {
-                      patchTask(task.id, { assignee_id: t.id });
-                      setMenu(false);
-                    }}
-                  >
-                    <Avatar teammate={t} size={24} /> {t.name}
-                  </button>
-                ))}
-            </div>
-          )}
+          {/* Phones and tablets: a bottom sheet, so the menu is never cut off at the screen edge. */}
+          {menu &&
+            (narrow ? (
+              <Modal title={task.title} onClose={() => setMenu(false)}>
+                <div className="-mx-3 -mt-2">{menuItems}</div>
+              </Modal>
+            ) : (
+              <div className="card absolute right-0 bottom-10 z-20 w-60 p-1.5 shadow-lg" onMouseLeave={() => setMenu(false)}>
+                {menuItems}
+              </div>
+            ))}
         </div>
       </div>
     </div>

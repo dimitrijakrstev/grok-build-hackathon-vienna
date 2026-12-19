@@ -39,11 +39,12 @@ export function StepList({
             {ids.slice(1).map((id) => (
               <span key={id} id={`step-${id}`} className="absolute top-0 scroll-mt-24" />
             ))}
-            <div className="flex items-start gap-3">
+            {/* Phones: the step gets the full width; its time and pin sit under it. */}
+            <div className="flex items-start gap-3 max-md:flex-col max-md:items-stretch max-md:gap-0">
               <div className="min-w-0 flex-1">
                 <StepBody step={step} run={run} question={q} />
               </div>
-              <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/step:opacity-100 focus-within:opacity-100">
+              <div className="touch-reveal flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/step:opacity-100 focus-within:opacity-100 max-md:-mr-2 max-md:-mb-2 max-md:justify-end">
                 <span className="text-[15px] text-ink-3 tabular-nums">{clock(step.kind === "event" ? step.event.ts : step.events[0].ts)}</span>
                 <PinNoteButton compact anchor={{ kind: "run_step", run_id: run.id, event_id: key }} defaultFor={run.teammate_id} where="this step" />
               </div>
@@ -150,7 +151,7 @@ function ToolGroup({ verb, events }: { verb: string; events: RunEvent[] }) {
   const calls = events.filter((e) => e.kind === "tool_call");
   return (
     <div>
-      <button className="flex items-center gap-1.5 text-base text-ink-2 hover:text-ink" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button className="flex items-center gap-1.5 text-base text-ink-2 hover:text-ink max-lg:min-h-11 max-lg:text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         {toolSummary(verb, calls)}
         <ChevronRight size={17} className={`transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
