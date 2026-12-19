@@ -36,7 +36,7 @@ function ModelBadge({ model }: { model: string }) {
 
 function Section({ title, sub, aside, children }: { title: string; sub: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="card p-5">
+    <section className="card p-5 max-md:p-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="flex-1 text-lg font-semibold tracking-tight">{title}</h2>
         {aside}
@@ -84,10 +84,10 @@ export default function FactoryPage() {
   return (
     <>
       <PageHead title="Playbook" sub="How our AI agents should work: the steps, their instructions and the safety rules" />
-      <div className="flex flex-col gap-5 p-7">
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-canvas px-5 py-3.5">
-          <GitBranch size={19} aria-hidden />
-          <p className="flex-1 text-base">
+      <div className="flex flex-col gap-5 p-7 max-lg:gap-4 max-lg:p-4">
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-canvas px-5 py-3.5 max-md:px-4">
+          <GitBranch size={19} aria-hidden className="max-md:self-start max-md:mt-0.5" />
+          <p className="flex-1 text-base max-md:basis-[calc(100%-2rem)]">
             <b>Every change is reviewed.</b> You can read the playbook here. Changes go through a pull request on GitHub, including the ones
             Grok proposes.
           </p>
@@ -105,7 +105,7 @@ export default function FactoryPage() {
         ) : !files ? (
           <>
             <Skeleton className="h-56" />
-            <div className="grid grid-cols-2 gap-5">
+            <div className="grid grid-cols-2 gap-5 max-md:grid-cols-1">
               <Skeleton className="h-64" />
               <Skeleton className="h-64" />
             </div>
@@ -129,7 +129,7 @@ export default function FactoryPage() {
                     <button
                       onClick={() => setPath(f.path)}
                       aria-current={current?.path === f.path}
-                      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left font-mono text-[15px] ${
+                      className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left font-mono text-[15px] max-lg:min-h-11 ${
                         current?.path === f.path ? "bg-ink text-white" : "hover:bg-hover"
                       }`}
                     >
@@ -147,7 +147,7 @@ export default function FactoryPage() {
                       <ExternalLink size={15} />
                     </a>
                   </div>
-                  <pre className="overflow-x-auto p-5 font-mono text-[15px] leading-7">
+                  <pre className="overflow-x-auto p-5 font-mono text-[15px] leading-7 max-md:px-3 max-md:py-4">
                     {current.content.split("\n").map((l, i) => (
                       <div key={i} className="flex">
                         <span className="w-10 shrink-0 pr-4 text-right text-ink-3 tabular-nums select-none">{i + 1}</span>
@@ -216,10 +216,10 @@ function Definition({ files, open }: { files: FactoryFile[]; open: (path: string
             <ul className="divide-y divide-line">
               {roles.map(({ file, ...role }) => (
                 <li key={role.id} className="flex flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0">
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 max-md:basis-full">
                     <p className="text-base font-semibold capitalize">{role.id}</p>
                     {file ? (
-                      <button onClick={() => open(file.path)} className="text-[15px] text-ink-3 underline underline-offset-4 hover:text-ink">
+                      <button onClick={() => open(file.path)} className="text-[15px] text-ink-3 underline underline-offset-4 hover:text-ink max-lg:min-h-11">
                         Read its instructions
                       </button>
                     ) : (
@@ -244,8 +244,8 @@ function Definition({ files, open }: { files: FactoryFile[]; open: (path: string
                 const scores = snapshot?.scores.filter((s) => s.scorer === scorer.id) ?? [];
                 const failed = scores.filter((s) => !s.passed).length;
                 return (
-                  <li key={scorer.id} className="flex items-center gap-2 py-3 first:pt-0 last:pb-0">
-                    <div className="min-w-0 flex-1">
+                  <li key={scorer.id} className="flex items-center gap-2 py-3 first:pt-0 last:pb-0 max-md:flex-wrap">
+                    <div className="min-w-0 flex-1 max-md:basis-full">
                       <p className="text-base font-semibold">{known?.label ?? scorer.id}</p>
                       {known && <p className="text-[15px] text-ink-3">{known.fails}</p>}
                     </div>
@@ -355,7 +355,7 @@ function RewriteLoop() {
         <ul className="mt-4 divide-y divide-line">
           {proposals.slice(0, 4).map((p) => (
             <li key={p.id} className="flex flex-wrap items-center gap-3 py-3 last:pb-0">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 max-md:basis-full">
                 <p className="text-base font-semibold">{p.title}</p>
                 <p className="font-mono text-[15px] break-all text-ink-3">{p.target_file}</p>
               </div>

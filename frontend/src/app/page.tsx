@@ -57,7 +57,8 @@ export default function BoardPage() {
         </button>
       </PageHead>
 
-      <div className="grid min-w-[1060px] grid-cols-4 gap-5 p-6">
+      {/* Tablets: two columns. Phones: one, with "Needs your decision" first. */}
+      <div className="grid min-w-[1060px] grid-cols-4 gap-5 p-6 max-lg:min-w-0 max-lg:grid-cols-2 max-lg:gap-4 max-lg:p-4 max-md:grid-cols-1">
         {COLUMNS.map((col) => {
           const list = tasks
             .filter((t) => t.status === col.status)
@@ -66,7 +67,7 @@ export default function BoardPage() {
             <section
               key={col.status}
               data-col={col.status}
-              className={`flex min-w-0 flex-col gap-3 rounded-2xl p-3 transition-colors ${
+              className={`flex min-w-0 flex-col gap-3 rounded-2xl p-3 transition-colors ${col.status === "needs_input" ? "max-md:order-first" : ""} ${
                 overCol === col.status
                   ? "bg-hover ring-2 ring-ink/15"
                   : col.status === "needs_input" && list.length > 0
@@ -98,7 +99,7 @@ export default function BoardPage() {
                 </div>
               )}
               {list.length === 0 && overCol !== col.status && (
-                <div className="grid min-h-28 place-items-center rounded-xl border border-dashed border-line-strong px-4 text-center text-[15px] text-ink-3">
+                <div className="grid min-h-28 place-items-center rounded-xl border border-dashed border-line-strong px-4 text-center text-[15px] text-ink-3 max-md:min-h-0 max-md:py-4">
                   {COLUMN_EMPTY[col.status]}
                 </div>
               )}

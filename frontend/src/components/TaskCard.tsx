@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { MessageCircleQuestion, MoreHorizontal, ShieldCheck } from "lucide-react";
 import type { Task } from "@/lib/contract";
 import { COLUMNS, ago } from "@/lib/format";
@@ -23,6 +23,7 @@ export function TaskCard({
   const { snapshot, events, patchTask } = useFactory();
   const now = useNow();
   const [menu, setMenu] = useState(false);
+  const menuBox = useRef<HTMLDivElement>(null);
   const assignee = useTeammate(task.assignee_id);
   const run = snapshot?.runs.find((r) => r.id === task.run_id);
   const scores = snapshot?.scores.filter((s) => s.run_id === run?.id) ?? [];
@@ -30,6 +31,14 @@ export function TaskCard({
   const question = snapshot?.questions.find((q) => q.status === "open" && (q.task_id === task.id || q.run_id === run?.id));
   const prevented = !!run && (events[run.id] ?? []).some((e) => e.kind === "blocked");
   const glow = task.status === "needs_input";
+
+  // Touch screens have no mouse to leave the menu: a tap anywhere else closes it.
+  useEffect(() => {
+    if (!menu || !window.matchMedia("(max-width: 1023px)").matches) return;
+    const outside = (e: PointerEvent) => !menuBox.current?.contains(e.target as Node) && setMenu(false);
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menu]);
 
   const href = run ? `/runs/detail?id=${encodeURIComponent(run.id)}` : null;
   // Quick replies are buttons, so they sit between two links rather than inside one.
@@ -87,7 +96,8 @@ export function TaskCard({
         {run && <ScoreRing scores={scores} size={32} />}
         <NoteCount notes={notes} />
         <span className="flex-1" />
-        <span className="tabular-nums">{ago(task.updated_at, now)}</span>
+        {/* Phones and tablets show the card's actions at all times, in this corner. */}
+        <span className={`tabular-nums ${floating ? "" : "max-lg:mr-[100px]"}`}>{ago(task.updated_at, now)}</span>
       </div>
     </>
   );
@@ -96,7 +106,7 @@ export function TaskCard({
     <div
       onPointerDown={onPointerDown}
       onDragStart={(e) => e.preventDefault()}
-      className={`group card relative transition-shadow select-none hover:shadow-md ${onPointerDown ? "cursor-grab active:cursor-grabbing" : ""} ${
+      className={`group card relative transition-shadow select-none hover:shadow-md ${menu ? "max-lg:z-20" : ""} ${onPointerDown ? "cursor-grab active:cursor-grabbing" : ""} ${
         floating ? "shadow-2xl" : "rise"
       } ${glow ? "glow border-2 bg-attention" : "bg-card"}`}
     >
@@ -118,19 +128,19 @@ export function TaskCard({
           "p-4",
         )
       )}
-      <div className={`${floating ? "hidden" : ""} absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100`}>
+      <div className={`${floating ? "hidden" : ""} touch-reveal absolute right-3 bottom-2.5 flex gap-1 rounded-full bg-card pl-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-lg:bottom-1.5 max-lg:bg-transparent`}>
         <PinNoteButton compact anchor={{ kind: "task", task_id: task.id, run_id: run?.id ?? null }} defaultFor={task.assignee_id} where="this task" />
-        <div className="relative">
-          <button className="icon-btn size-8 bg-card" title="Move or reassign" onClick={() => setMenu((m) => !m)}>
+        <div ref={menuBox} className="relative">
+          <button className="icon-btn size-8 bg-card" title="Move or reassign" aria-label="Move or reassign" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
             <MoreHorizontal size={16} />
           </button>
           {menu && (
-            <div className="card absolute right-0 bottom-10 z-20 w-60 p-1.5 shadow-lg" onMouseLeave={() => setMenu(false)}>
+            <div className="card absolute right-0 bottom-10 z-20 w-60 p-1.5 shadow-lg max-lg:top-full max-lg:bottom-auto max-lg:mt-1" onMouseLeave={() => setMenu(false)}>
               <p className="px-3 py-1.5 text-[15px] text-ink-3">Move to</p>
               {COLUMNS.filter((c) => c.status !== task.status).map((c) => (
                 <button
                   key={c.status}
-                  className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover"
+                  className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover max-lg:min-h-11"
                   onClick={() => {
                     patchTask(task.id, { status: c.status });
                     setMenu(false);
@@ -145,7 +155,7 @@ export function TaskCard({
                 .map((t) => (
                   <button
                     key={t.id}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[15px] hover:bg-hover"
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[15px] hover:bg-hover max-lg:min-h-11"
                     onClick={() => {
                       patchTask(task.id, { assignee_id: t.id });
                       setMenu(false);

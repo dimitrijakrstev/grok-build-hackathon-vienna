@@ -74,7 +74,7 @@ export function DiffView({
                 <span className="w-11 shrink-0 pr-2 text-right text-ink-3 tabular-nums select-none">{l.oldNo ?? ""}</span>
                 <span className="w-11 shrink-0 pr-3 text-right text-ink-3 tabular-nums select-none">{l.newNo ?? ""}</span>
                 <span className="flex-1 pr-4 whitespace-pre">{l.text || " "}</span>
-                <span className="sticky right-0 w-10 shrink-0 opacity-0 transition-opacity group-hover/line:opacity-100 focus-within:opacity-100">
+                <span className="touch-reveal sticky right-0 w-10 shrink-0 opacity-0 transition-opacity group-hover/line:opacity-100 focus-within:opacity-100 max-lg:w-11 max-lg:bg-inherit">
                   {line && l.type !== "hunk" && (
                     <PinNoteButton
                       compact

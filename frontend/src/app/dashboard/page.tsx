@@ -35,7 +35,7 @@ export default function OverviewPage() {
   return (
     <>
       <PageHead title="Overview" sub="What your engineers and their AI agents are doing, costing and getting wrong" />
-      <div className="flex max-w-7xl flex-col gap-10 p-8">
+      <div className="flex max-w-7xl flex-col gap-10 p-8 max-lg:gap-8 max-lg:p-4">
         <section aria-label="Key numbers" className="grid grid-cols-4 gap-4 max-xl:grid-cols-2 max-sm:grid-cols-1">
           <Kpi icon={Bot} label="Active agents" value={working + paused} hint={paused > 0 ? `${working} working, ${paused} waiting for an answer` : working > 0 ? "Working right now" : "No agent is working right now"} />
           <Kpi

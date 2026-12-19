@@ -30,7 +30,7 @@ function PersonStats() {
     return (
       <>
         <PageHead title="Personal stats" sub="Choose a person to see their work" />
-        <div className="flex flex-col gap-8 p-8">
+        <div className="flex flex-col gap-8 p-8 max-lg:gap-6 max-lg:p-4">
           <PeopleTabs active={id ?? ""} />
           <Empty title="This person isn't on the team" hint="Choose a name above." icon={<UserRound size={28} />} />
         </div>
@@ -56,7 +56,7 @@ function PersonStats() {
       <PageHead title={person.name} sub={`${person.role} · ${presence}`}>
         <Avatar teammate={person} size={44} />
       </PageHead>
-      <div className="flex max-w-6xl flex-col gap-8 p-8">
+      <div className="flex max-w-6xl flex-col gap-8 p-8 max-lg:gap-6 max-lg:p-4">
         <PeopleTabs active={person.id} />
 
         <div className="grid grid-cols-3 gap-4 max-lg:grid-cols-2 max-sm:grid-cols-1">
