@@ -6,7 +6,7 @@ import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronLeft, Eye, ExternalLink, PanelRight, X } from "lucide-react";
 import { NoteCard, PinNoteButton } from "@/components/notes";
 import { StepList } from "@/components/StepList";
-import { Avatar, Empty, ModeBadge, NARROW, PreventedBadge, ScoreRing, Spinner, useNarrow, useTeammate } from "@/components/ui";
+import { Avatar, Empty, lockScroll, ModeBadge, NARROW, PreventedBadge, ScoreRing, Spinner, useNarrow, useTeammate } from "@/components/ui";
 import type { Run, RunEvent, ScoreResult } from "@/lib/contract";
 import { HARNESS, SCORERS, ago, clock, usd } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
@@ -77,16 +77,19 @@ function RunDetail() {
   }, [narrow]);
 
   const sheet = narrow && drawer;
+  const sheetClose = useRef<HTMLButtonElement>(null);
+  const detailsToggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!sheet) return;
-    const root = document.documentElement;
-    const before = root.style.overflow;
-    root.style.overflow = "hidden";
+    const unlock = lockScroll();
+    const toggle = detailsToggle.current;
+    sheetClose.current?.focus();
     const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && setDrawer(false);
     window.addEventListener("keydown", esc);
     return () => {
-      root.style.overflow = before;
+      unlock();
       window.removeEventListener("keydown", esc);
+      if (!document.activeElement || document.activeElement === document.body) toggle?.focus();
     };
   }, [sheet]);
 
@@ -136,6 +139,7 @@ function RunDetail() {
         <ModeBadge run={run} />
         {prevented && <PreventedBadge />}
         <button
+          ref={detailsToggle}
           className={`icon-btn ${drawer ? "bg-hover" : ""} max-md:ml-auto`}
           onClick={() => setDrawer((d) => !d)}
           aria-label={drawer ? "Hide details" : "Show details"}
@@ -199,7 +203,7 @@ function RunDetail() {
           >
             <div className="flex items-center gap-2 py-1 pr-2 pl-4 lg:hidden">
               <p className="min-w-0 flex-1 truncate text-[17px] font-semibold">Session details</p>
-              <button type="button" className="icon-btn text-ink" onClick={() => setDrawer(false)} aria-label="Close details">
+              <button ref={sheetClose} type="button" className="icon-btn text-ink" onClick={() => setDrawer(false)} aria-label="Close details">
                 <X size={20} />
               </button>
             </div>

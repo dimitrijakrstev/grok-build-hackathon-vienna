@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import Image from "next/image";
 import { createPortal } from "react-dom";
 import { ShieldCheck, X } from "lucide-react";
@@ -57,8 +57,8 @@ export function Avatar({
   );
 }
 
-/** Phones and tablets: exactly where Tailwind's `max-lg:` classes apply (below 64rem). */
-export const NARROW = "(width < 64rem)";
+/** Phones and tablets: exactly where Tailwind's `max-lg:` classes apply (below 64rem), in a form every browser parses. */
+export const NARROW = "not all and (min-width: 64rem)";
 const subscribeNarrow = (cb: () => void) => {
   const mq = window.matchMedia(NARROW);
   mq.addEventListener("change", cb);
@@ -66,6 +66,23 @@ const subscribeNarrow = (cb: () => void) => {
 };
 export function useNarrow() {
   return useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches, () => false);
+}
+
+/** Holds the page still behind a menu, sheet or dialog. Counted, so overlapping holders release in any order. */
+let scrollLocks = 0;
+let overflowBefore = "";
+export function lockScroll() {
+  const root = document.documentElement;
+  if (scrollLocks++ === 0) {
+    overflowBefore = root.style.overflow;
+    root.style.overflow = "hidden";
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    if (--scrollLocks === 0) root.style.overflow = overflowBefore;
+  };
 }
 
 export function useTeammate(id: string | null | undefined): Teammate | undefined {
@@ -147,14 +164,20 @@ export function Modal({ onClose, title, children, wide }: { onClose: () => void;
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // Phones and tablets scroll the document: hold it still behind the dialog.
+    // Phones and tablets scroll the document: hold it still behind the dialog,
+    // move focus into it and give focus back to whatever opened it.
     if (!window.matchMedia(NARROW).matches) return;
-    const root = document.documentElement;
-    const before = root.style.overflow;
-    root.style.overflow = "hidden";
+    const unlock = lockScroll();
+    const opener = document.activeElement as HTMLElement | null;
+    const el = box.current;
+    if (el && !el.contains(document.activeElement))
+      (el.querySelector<HTMLElement>("[data-autofocus]") ?? el.querySelector<HTMLElement>("input, textarea, select") ?? el.querySelector<HTMLElement>("button"))?.focus();
     return () => {
-      root.style.overflow = before;
+      unlock();
+      if (opener?.isConnected && (!document.activeElement || document.activeElement === document.body || el?.contains(document.activeElement)))
+        opener.focus();
     };
   }, []);
   // Portal to <body>: an animated (transformed) ancestor would otherwise trap the
@@ -166,6 +189,7 @@ export function Modal({ onClose, title, children, wide }: { onClose: () => void;
     >
       {/* Phones: a bottom sheet that never grows past the visible screen. */}
       <div
+        ref={box}
         className={`card rise flex max-h-full w-full flex-col overscroll-contain bg-elevated shadow-2xl max-md:max-w-none max-md:rounded-b-none max-md:border-b-0 ${wide ? "max-w-2xl" : "max-w-lg"}`}
         role="dialog"
         aria-modal="true"

@@ -7,7 +7,7 @@ import { BookOpen, Check, ChartColumn, ChevronsUpDown, Folder, Gauge, KanbanSqua
 import { usd } from "@/lib/format";
 import { addProject, DEFAULT_PROJECT, EMPTY_PROJECTS, selectProject, useProjects, type Project } from "@/lib/projects";
 import { useFactory, useIsClient, type Connection } from "@/lib/useFactory";
-import { Avatar, ImploaMark, Skeleton, Spinner, useNarrow } from "./ui";
+import { Avatar, ImploaMark, lockScroll, NARROW, Skeleton, Spinner, useNarrow } from "./ui";
 
 const NAV = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
@@ -215,21 +215,20 @@ function useNavDrawer(narrow: boolean, pathname: string, trigger: RefObject<HTML
 
   useEffect(() => {
     if (!open) return;
-    const root = document.documentElement;
-    const before = root.style.overflow;
-    root.style.overflow = "hidden";
+    const unlock = lockScroll();
     const el = panel.current;
-    const button = trigger.current;
+    // "Mine" or "Choose your name" can open the drawer; focus goes back there afterwards.
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : trigger.current;
     if (el && !el.contains(document.activeElement))
       (el.querySelector<HTMLElement>('[role="menu"] button') ?? el.querySelector<HTMLElement>("a[href]"))?.focus();
     // A menu open inside the drawer handles Escape first and marks it handled.
     const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && hide();
     window.addEventListener("keydown", esc);
     return () => {
-      root.style.overflow = before;
+      unlock();
       window.removeEventListener("keydown", esc);
-      // Runs once the page behind is no longer inert, so the menu button can take focus back.
-      if (el?.contains(document.activeElement) || document.activeElement === document.body) button?.focus();
+      // Runs once the page behind is no longer inert, so the opener can take focus back.
+      if (el?.contains(document.activeElement) || document.activeElement === document.body) if (opener?.isConnected) opener.focus();
     };
   }, [open, hide, panel, trigger]);
 
@@ -311,6 +310,8 @@ function ProjectSwitcher() {
 
   useEffect(() => {
     if (!open) return;
+    // In the phone drawer the list can open above the drawer's visible part: bring it into view.
+    if (window.matchMedia(NARROW).matches) box.current?.querySelector('[role="dialog"]')?.scrollIntoView({ block: "nearest" });
     const outside = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -358,7 +359,7 @@ function ProjectSwitcher() {
       {open && (
         <div role="dialog" aria-label="Choose a project" className="card rise absolute bottom-full left-0 z-40 mb-2 w-76 bg-elevated p-1.5 shadow-xl max-lg:right-0 max-lg:w-auto">
           <p className="px-2.5 pt-1.5 pb-1 text-[15px] font-medium text-ink-3">Projects</p>
-          <ul className="max-h-72 overflow-y-auto" onKeyDown={onArrow}>
+          <ul className="max-h-72 overflow-y-auto max-lg:max-h-[min(18rem,40dvh)]" onKeyDown={onArrow}>
             {projects.map((p) => {
               const active = p.id === selected.id;
               const Icon = p.icon === "trophy" ? Trophy : Folder;
@@ -424,6 +425,7 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
 
   useEffect(() => {
     if (!pickerOpen) return;
+    if (window.matchMedia(NARROW).matches) box.current?.querySelector('[role="menu"]')?.scrollIntoView({ block: "nearest" });
     const close = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setPickerOpen(false);
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;

@@ -97,9 +97,10 @@ export function TaskCard({
   const menuItems = (
     <>
       <p className="px-3 py-1.5 text-[15px] text-ink-3">Move to</p>
-      {COLUMNS.filter((c) => c.status !== task.status).map((c) => (
+      {COLUMNS.filter((c) => c.status !== task.status).map((c, i) => (
         <button
           key={c.status}
+          data-autofocus={i === 0 || undefined}
           className="block w-full rounded-lg px-3 py-2 text-left text-[15px] hover:bg-hover max-lg:min-h-11 max-lg:text-base"
           onClick={() => {
             patchTask(task.id, { status: c.status });

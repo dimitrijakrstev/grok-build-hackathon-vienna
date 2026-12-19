@@ -21,7 +21,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** A one-colour logo drawn as a mask, so it follows the text colour in both themes. */
 function Logo({ name, size = 18 }: { name: "grok" | "github"; size?: number }) {
-  const mask = `url(/logos/${name}.svg) center / contain no-repeat`;
+  const mask = `url(${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/logos/${name}.svg) center / contain no-repeat`;
   return <span aria-hidden className="inline-block shrink-0 bg-ink-2" style={{ width: size, height: size, mask, WebkitMask: mask }} />;
 }
 
