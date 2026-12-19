@@ -57,8 +57,8 @@ export function Avatar({
   );
 }
 
-/** Phones and tablets: below Tailwind's `lg` (1024px), where every `max-lg:` class applies. */
-const NARROW = "(max-width: 1023px)";
+/** Phones and tablets: exactly where Tailwind's `max-lg:` classes apply (below 64rem). */
+export const NARROW = "(width < 64rem)";
 const subscribeNarrow = (cb: () => void) => {
   const mq = window.matchMedia(NARROW);
   mq.addEventListener("change", cb);
@@ -138,9 +138,14 @@ export function ScoreRing({ scores, size = 34 }: { scores: ScoreResult[]; size?:
 export function Modal({ onClose, title, children, wide }: { onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
     // A dropdown inside the modal handles its own Escape and marks it handled.
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // On document, so it runs before window listeners (the run details sheet) and can mark Escape handled.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   useEffect(() => {
     // Phones and tablets scroll the document: hold it still behind the dialog.
@@ -156,7 +161,7 @@ export function Modal({ onClose, title, children, wide }: { onClose: () => void;
   // fixed overlay, and a diff row would hand it its monospace font and colour.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-scrim p-6 font-sans text-ink backdrop-blur-sm max-lg:p-4 max-md:place-items-end max-md:px-0 max-md:pt-[max(16px,env(safe-area-inset-top))] max-md:pb-0"
+      className="fixed inset-0 z-50 grid place-items-center bg-scrim p-6 font-sans text-ink backdrop-blur-sm max-lg:grid-rows-[minmax(0,1fr)] max-lg:p-4 max-md:place-items-end max-md:px-0 max-md:pt-[max(16px,env(safe-area-inset-top))] max-md:pb-0"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       {/* Phones: a bottom sheet that never grows past the visible screen. */}

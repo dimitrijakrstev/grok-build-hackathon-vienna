@@ -57,7 +57,7 @@ export function Shell({ children }: { children: ReactNode }) {
       data-collapsed={(collapsed && !narrow) || undefined}
       className="group/shell grid h-screen grid-cols-[264px_1fr] overflow-hidden transition-[grid-template-columns] duration-200 data-[collapsed]:grid-cols-[76px_1fr] max-lg:flex max-lg:h-auto max-lg:min-h-dvh max-lg:flex-col max-lg:overflow-visible"
     >
-      <header className="sticky top-0 z-30 flex items-center gap-1 border-b border-line bg-canvas/90 pt-[env(safe-area-inset-top)] pr-[max(8px,env(safe-area-inset-right))] pl-[max(4px,env(safe-area-inset-left))] backdrop-blur-md lg:hidden">
+      <header inert={nav.open || undefined} className="sticky top-0 z-30 flex items-center gap-1 border-b border-line bg-canvas/90 pt-[env(safe-area-inset-top)] pr-[max(8px,env(safe-area-inset-right))] pl-[max(4px,env(safe-area-inset-left))] backdrop-blur-md lg:hidden">
         <button
           ref={navTrigger}
           type="button"
@@ -91,8 +91,10 @@ export function Shell({ children }: { children: ReactNode }) {
         ref={navPanel}
         id="main-nav"
         aria-label={narrow ? "Menu" : undefined}
-        className={`flex min-h-0 flex-col px-3 pt-4 pb-3 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:w-[min(320px,86vw)] max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:bg-canvas max-lg:pt-[max(16px,env(safe-area-inset-top))] max-lg:pb-[max(12px,env(safe-area-inset-bottom))] max-lg:pl-[max(12px,env(safe-area-inset-left))] max-lg:shadow-2xl max-lg:transition-[transform,visibility] max-lg:duration-200 ${
-          nav.open ? "" : "max-lg:invisible max-lg:-translate-x-full"
+        className={`flex min-h-0 flex-col px-3 pt-4 pb-3 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-50 max-lg:w-[min(320px,86vw)] max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:bg-canvas max-lg:pt-[max(16px,env(safe-area-inset-top))] max-lg:pb-[max(12px,env(safe-area-inset-bottom))] max-lg:pl-[max(12px,env(safe-area-inset-left))] max-lg:shadow-2xl ${
+          nav.open
+            ? "max-lg:[transition:translate_200ms_ease-out]"
+            : "max-lg:invisible max-lg:-translate-x-full max-lg:[transition:translate_200ms_ease-in,visibility_0s_linear_200ms]"
         }`}
       >
         <button
@@ -103,7 +105,7 @@ export function Shell({ children }: { children: ReactNode }) {
         >
           <X size={20} />
         </button>
-        <Link href="/" className="mb-5 flex items-center gap-3 px-3 py-1 text-lg font-semibold tracking-tight group-data-[collapsed]/shell:justify-center group-data-[collapsed]/shell:px-0">
+        <Link href="/" className="mb-5 flex items-center gap-3 px-3 py-1 text-lg font-semibold tracking-tight group-data-[collapsed]/shell:justify-center group-data-[collapsed]/shell:px-0 max-lg:mr-12 max-lg:min-h-11">
           <ImploaMark size={32} />
           <span className="sidebar-label group-data-[collapsed]/shell:hidden">Imploa Factory</span>
         </Link>
@@ -142,7 +144,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* On phones and tablets the page itself scrolls, not a box inside it. */}
-      <main className="relative m-2 ml-0 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[20px] border border-line bg-card max-lg:m-0 max-lg:flex-1 max-lg:overflow-visible max-lg:rounded-none max-lg:border-0 max-lg:pr-[env(safe-area-inset-right)] max-lg:pl-[env(safe-area-inset-left)]">
+      <main inert={nav.open || undefined} className="relative m-2 ml-0 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-[20px] border border-line bg-card max-lg:m-0 max-lg:flex-1 max-lg:overflow-visible max-lg:rounded-none max-lg:border-0 max-lg:pr-[env(safe-area-inset-right)] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:pl-[env(safe-area-inset-left)]">
         <StatusStrip />
         <div className="min-h-0 flex-1 overflow-y-auto max-lg:overflow-visible">
           {snapshot ? children : connection === "disconnected" ? <NoServer /> : <LoadingPage />}
@@ -180,7 +182,7 @@ function StatusStrip() {
           <span>
             You are in <strong className="font-semibold text-ink">{selected.name}</strong>. It shows only tasks you add here.
           </span>
-          <button type="button" className="font-semibold text-blue hover:underline" onClick={() => selectProject(DEFAULT_PROJECT.id)}>
+          <button type="button" className="font-semibold text-blue hover:underline max-lg:inline-flex max-lg:min-h-11 max-lg:items-center" onClick={() => selectProject(DEFAULT_PROJECT.id)}>
             Show the team&apos;s work
           </button>
         </div>
@@ -199,29 +201,37 @@ function useNavDrawer(narrow: boolean, pathname: string, trigger: RefObject<HTML
   const { pickerOpen, setPickerOpen } = useFactory();
   // The page the menu was opened on: navigating away closes it.
   const [openedAt, setOpenedAt] = useState<string | null>(null);
+  const [wasNarrow, setWasNarrow] = useState(narrow);
+  if (narrow !== wasNarrow) {
+    setWasNarrow(narrow);
+    setOpenedAt(null);
+  }
   // Pages ask "who are you?" by opening the teammate menu, which lives in this drawer.
   const open = narrow && (openedAt === pathname || pickerOpen);
   const hide = useCallback(() => {
     setOpenedAt(null);
     setPickerOpen(false);
-    trigger.current?.focus();
-  }, [setPickerOpen, trigger]);
+  }, [setPickerOpen]);
 
   useEffect(() => {
     if (!open) return;
     const root = document.documentElement;
     const before = root.style.overflow;
     root.style.overflow = "hidden";
-    if (!panel.current?.contains(document.activeElement))
-      panel.current?.querySelector<HTMLElement>('[role="menu"] button, a[href]')?.focus();
+    const el = panel.current;
+    const button = trigger.current;
+    if (el && !el.contains(document.activeElement))
+      (el.querySelector<HTMLElement>('[role="menu"] button') ?? el.querySelector<HTMLElement>("a[href]"))?.focus();
     // A menu open inside the drawer handles Escape first and marks it handled.
     const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && hide();
     window.addEventListener("keydown", esc);
     return () => {
       root.style.overflow = before;
       window.removeEventListener("keydown", esc);
+      // Runs once the page behind is no longer inert, so the menu button can take focus back.
+      if (el?.contains(document.activeElement) || document.activeElement === document.body) button?.focus();
     };
-  }, [open, hide, panel]);
+  }, [open, hide, panel, trigger]);
 
   return { open, show: () => setOpenedAt(pathname), hide };
 }
@@ -333,7 +343,7 @@ function ProjectSwitcher() {
       <button
         ref={trigger}
         type="button"
-        className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-card px-2.5 py-2 text-left transition-colors hover:bg-hover group-data-[collapsed]/shell:size-9 group-data-[collapsed]/shell:justify-center group-data-[collapsed]/shell:p-0"
+        className="flex w-full items-center gap-2.5 rounded-xl border border-line bg-card px-2.5 py-2 text-left transition-colors hover:bg-hover group-data-[collapsed]/shell:size-9 group-data-[collapsed]/shell:justify-center group-data-[collapsed]/shell:p-0 max-lg:min-h-11"
         onClick={() => setOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -386,7 +396,7 @@ function ProjectSwitcher() {
             }}
           >
             <input
-              className="field h-9 min-w-0 px-3 py-0 text-[15px]"
+              className="field h-9 min-w-0 px-3 py-0 text-[15px] max-lg:h-11"
               value={draft}
               maxLength={60}
               placeholder="New project name"

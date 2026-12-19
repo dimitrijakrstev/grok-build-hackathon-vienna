@@ -6,7 +6,7 @@ import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronLeft, Eye, ExternalLink, PanelRight, X } from "lucide-react";
 import { NoteCard, PinNoteButton } from "@/components/notes";
 import { StepList } from "@/components/StepList";
-import { Avatar, Empty, ModeBadge, PreventedBadge, ScoreRing, Spinner, useNarrow, useTeammate } from "@/components/ui";
+import { Avatar, Empty, ModeBadge, NARROW, PreventedBadge, ScoreRing, Spinner, useNarrow, useTeammate } from "@/components/ui";
 import type { Run, RunEvent, ScoreResult } from "@/lib/contract";
 import { HARNESS, SCORERS, ago, clock, usd } from "@/lib/format";
 import { useFactory, useNow } from "@/lib/useFactory";
@@ -36,7 +36,12 @@ function RunDetail() {
   const now = useNow();
   // Phones and tablets open on the steps; details come up as a full-screen sheet.
   const narrow = useNarrow();
-  const [drawer, setDrawer] = useState(() => typeof window === "undefined" || !window.matchMedia("(max-width: 1023px)").matches);
+  const [drawer, setDrawer] = useState(() => typeof window === "undefined" || !window.matchMedia(NARROW).matches);
+  const [wasNarrow, setWasNarrow] = useState(narrow);
+  if (narrow !== wasNarrow) {
+    setWasNarrow(narrow);
+    if (narrow) setDrawer(false);
+  }
   const [tab, setTab] = useState<Tab>("Timeline");
   const run = snapshot?.runs.find((r) => r.id === id);
   const owner = useTeammate(run?.teammate_id);
@@ -57,7 +62,7 @@ function RunDetail() {
     }
     if (!pinnedToBottom.current) return;
     // Phones and tablets scroll the whole page rather than the step list.
-    if (window.matchMedia("(max-width: 1023px)").matches) window.scrollTo(0, document.documentElement.scrollHeight);
+    if (window.matchMedia(NARROW).matches) window.scrollTo(0, document.documentElement.scrollHeight);
     else if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
   }, [stepCount, id]);
 

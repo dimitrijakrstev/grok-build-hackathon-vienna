@@ -186,7 +186,7 @@ export default function ScorersPage() {
                               <span className="badge badge-red font-semibold">Failed · {SCORERS[s.scorer].label}</span>
                               <span className="text-[15px] font-medium">{s.classification}</span>
                               {s.evidence[0] && (
-                                <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}#step-${s.evidence[0].event_id}`} className="rounded-md bg-hover px-2 py-0.5 font-mono text-[15px] text-ink-2 hover:bg-line max-lg:inline-flex max-lg:min-h-11 max-lg:items-center max-md:break-all" title="Show the moment it happened">
+                                <Link href={`/runs/detail?id=${encodeURIComponent(r.id)}#step-${s.evidence[0].event_id}`} className="rounded-md bg-hover px-2 py-0.5 font-mono text-[15px] text-ink-2 hover:bg-line max-lg:inline-flex max-lg:min-h-11 max-lg:items-center max-md:[overflow-wrap:anywhere]" title="Show the moment it happened">
                                   {s.evidence[0].excerpt}
                                 </Link>
                               )}

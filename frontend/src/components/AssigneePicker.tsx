@@ -67,7 +67,7 @@ export function AssigneePicker({
       </button>
 
       {open && (
-        <div className="card rise absolute inset-x-0 top-full z-50 mt-1.5 overflow-hidden shadow-xl">
+        <div className="card rise absolute inset-x-0 top-full z-50 mt-1.5 overflow-hidden shadow-xl max-md:top-auto max-md:bottom-full max-md:mt-0 max-md:mb-1.5">
           <div className="flex items-center gap-2 border-b border-line px-3">
             <Search size={17} className="text-ink-3" />
             <input
@@ -84,7 +84,7 @@ export function AssigneePicker({
               className="h-11 flex-1 bg-transparent text-base outline-none placeholder:text-ink-3"
             />
           </div>
-          <ul role="listbox" className="max-h-64 overflow-y-auto p-1.5">
+          <ul role="listbox" className="max-h-64 overflow-y-auto p-1.5 max-md:max-h-[min(16rem,40dvh)]">
             {matches.map((p) => {
               const on = p.id === value;
               return (

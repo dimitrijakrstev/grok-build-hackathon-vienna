@@ -336,7 +336,7 @@ body.dragging-card * {
 
 /* Phones and tablets (below lg). Unlayered, so these beat utilities such as size-8 or h-9.
    Desktop never sees any of it. */
-@media (max-width: 1023px) {
+@media (width < 64rem) {
   /* The document scrolls, not a box inside it. */
   html,
   body {
