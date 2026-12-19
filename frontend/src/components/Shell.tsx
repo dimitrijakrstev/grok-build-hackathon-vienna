@@ -357,7 +357,7 @@ function ProjectSwitcher() {
       </button>
 
       {open && (
-        <div role="dialog" aria-label="Choose a project" className="card rise absolute bottom-full left-0 z-40 mb-2 w-76 bg-elevated p-1.5 shadow-xl max-lg:right-0 max-lg:w-auto">
+        <div role="dialog" aria-label="Choose a project" className="card rise absolute bottom-full left-0 z-40 mb-2 w-76 bg-elevated p-1.5 shadow-xl max-lg:right-0 max-lg:w-auto max-lg:scroll-my-3">
           <p className="px-2.5 pt-1.5 pb-1 text-[15px] font-medium text-ink-3">Projects</p>
           <ul className="max-h-72 overflow-y-auto max-lg:max-h-[min(18rem,40dvh)]" onKeyDown={onArrow}>
             {projects.map((p) => {
@@ -522,7 +522,7 @@ function Footer({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => v
         </button>
 
       {pickerOpen && (
-        <div role="menu" className="card rise absolute bottom-full left-0 z-40 mb-2 w-full min-w-60 bg-elevated p-1.5 shadow-xl">
+        <div role="menu" className="card rise absolute bottom-full left-0 z-40 mb-2 w-full min-w-60 bg-elevated p-1.5 shadow-xl max-lg:scroll-my-3">
           <div className="pb-1">
             <p className="px-2.5 pt-1.5 pb-1 text-[15px] font-medium text-ink-3">Who are you?</p>
             {teammates.length === 0 ? (
